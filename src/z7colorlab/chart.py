@@ -96,12 +96,14 @@ def chart_colors(count: int) -> np.ndarray:
     return colors[np.lexsort((colors.sum(1), blue, green, cell[:, 0]))]
 
 
-def build_chart(donor: Path, output: Path, white_balance: tuple[float, float]) -> tuple[int, int]:
-    """Write the chart and return its patch grid as (rows, columns)."""
+def build_chart(donor: Path, output: Path, white_balance: tuple[float, float], light_and_dark: bool = False) -> tuple[int, int]:
+    """Write the chart and return its patch grid as (rows, columns). ``light_and_dark`` adds a darker copy of every second colour."""
     data = bytearray(Path(donor).read_bytes())
     width, height, position, room = _raw_strip(data)
     rows, columns = height // PATCH, width // PATCH
     srgb = chart_colors(rows * columns)
+    if light_and_dark:
+        srgb[::2] *= srgb[::2].mean(1, keepdims=True)
     # The engine brightens the midtones, so start darker.
     linear = 0.7 * np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
     to_camera = _XYZ_TO_CAMERA @ np.linalg.inv(_XYZ_TO_SRGB)

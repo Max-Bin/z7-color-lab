@@ -12,7 +12,7 @@ from .models import FlexibleProfile
 from .nikon_engine import unique_path
 from .picture_control import PictureControlError, parse_picture_control
 
-IMPORTED = "0-我导入的"  # the page shows folder names in the user's language
+IMPORTED, MATCHED = "0-我导入的", "0-我仿的色"  # the page shows folder names in the user's language
 _SUFFIXES = {".np3", ".ncp", ".np2"}
 
 
@@ -82,7 +82,7 @@ class FilterLibrary:
     def read(self, filter_id: str) -> bytes:
         return self.get(filter_id).data
 
-    def add(self, filename: str, data: bytes) -> Filter:
+    def add(self, filename: str, data: bytes, category: str = IMPORTED) -> Filter:
         """Copy a file into the library, never replacing another one. A recipe that is already there is returned as it is."""
         if not _is_flexible(data):
             raise ValueError("This is not a Flexible Color NP3 file, so it cannot be used on the computer")
@@ -90,7 +90,7 @@ class FilterLibrary:
         if known:
             return known
         stem = re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", Path(filename).stem).strip(". ")[:80] or "Untitled"
-        folder = self.own / IMPORTED
+        folder = self.own / category
         folder.mkdir(parents=True, exist_ok=True)
         path = unique_path(folder / f"{stem}.NP3")
         with path.open("xb") as stream:

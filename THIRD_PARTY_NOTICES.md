@@ -22,3 +22,7 @@ see `filters/LICENSES.md`. Photos in `samples/` are CC0: see `samples/README.md`
   Needham. https://github.com/gerard662/nikon-picture-control-matcher — the
   sidecar and job-file layout in `nikon_engine.py`. License text:
   `licenses/nikon-picture-control-matcher.txt`.
+- picture-control-buddy (commit 121374c), MIT, Copyright (c) 2026
+  good-news-everyone. https://github.com/good-news-everyone/picture-control-buddy — the curve block, its spline and
+  the order of the grading zones in `recipe.py`, and the order in which settings
+  act in `response.py`. License text: `licenses/picture-control-buddy.txt`.

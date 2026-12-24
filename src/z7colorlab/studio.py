@@ -28,9 +28,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
+from .align import EDGE
+from .develop import develop
 from .export_queue import ExportOptions, ExportQueue, check_folder
 from .library import FilterLibrary
 from .looks import NEUTRAL, LookTables
+from .match_desk import MatchDesk
 from .nikon_engine import NikonEngine
 from .previews import BACKGROUND, INTERACTIVE, EngineSlots, PreviewCache
 
@@ -45,7 +48,8 @@ SETTLED = 1.5  # seconds after a choice before the neighbouring photos are prepa
 PAUSE = 20  # seconds without a choice before the engine is used for improvements
 SOON, IDLE = 2, 9  # between interactive work and exports; after everything else
 UNTESTED = "5-"  # over a thousand generated filters, only measured when looked at
-MAX_BODY = 4 * 1024**2
+MAX_BODY, MAX_PICTURE = 4 * 1024**2, 300 * 1024**2
+MATCHING = 1  # after what is on screen, before thumbnails and exports
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg"}
 
 
@@ -86,7 +90,7 @@ class Studio:
         self.support, self.chooser = support, chooser
         support.mkdir(parents=True, exist_ok=True)
         self.engine = engine or NikonEngine()
-        slots = EngineSlots()
+        slots = self.slots = EngineSlots()
         self.example = starter / "example.jpg" if starter and (starter / "example.jpg").is_file() else None
         self.library = FilterLibrary(library, support / "filters")
         self.previews = PreviewCache(cache, self.engine, slots)
@@ -95,6 +99,7 @@ class Studio:
         self.photos: dict[str, Path] = {}
         self.folder: Optional[Path] = None
         self.looks = LookTables(support / "looks", self.engine, slots, starter)
+        self.desk = MatchDesk(self.library, lambda: list(self.photos.values()), lambda: sorted(SAMPLE.parent.glob("*.NEF")), self._match_render, self._match_neutral)
         self.looks_ready: Optional[bool] = None  # None until tried; False if no photo suits the chart
         self._wake = threading.Condition()
         self._photo: Optional[Path] = None
@@ -173,6 +178,26 @@ class Studio:
             if photo_id not in self.photos:
                 raise ValueError("The photo list has changed. Choose the photo again")
             return self.photos[photo_id]
+
+    def _match_render(self, photo: Path, np3: bytes):
+        self._active = time.monotonic()
+        return develop(self.engine, photo, np3, edge=EDGE, slot=lambda: self.slots.use(MATCHING))
+
+    def _match_neutral(self, photo: Path) -> Image.Image:
+        self._active = time.monotonic()
+        with Image.open(self.previews.image(photo, NEUTRAL, PREVIEW_EDGE, MATCHING)) as opened:
+            return opened.convert("RGB")
+
+    def add_picture(self, body: dict) -> dict:
+        """A picture dropped on the Mac app, which passes on where it is."""
+        path = Path(str(body["path"]))
+        if not path.is_file() or path.stat().st_size > MAX_PICTURE:
+            raise ValueError("This picture cannot be read")
+        return self.desk.add(path.name, path.read_bytes())
+
+    def match(self, body: dict) -> dict:
+        shown = self.photo(body["photo"]) if body.get("photo") else None
+        return self.desk.start(str(body["kind"]), str(body.get("name") or ""), bool(body.get("skin", True)), bool(body.get("anyway")), shown)
 
     def _recipe(self, filter_id: Optional[str]) -> Optional[bytes]:
         return self.library.read(filter_id) if filter_id else None
@@ -499,6 +524,10 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 self._json(studio.state())
             elif route == "/api/queue":
                 self._json(studio.queue.status())
+            elif route == "/api/match":
+                self._json(studio.desk.status())
+            elif route == f"/picture/{name}":
+                self._send(studio.desk.thumbnail(name), "image/jpeg", cache="max-age=600")
             elif route == f"/thumb/{EXAMPLE}" and studio.example:
                 self._file(studio.example.with_name("example-camera.jpg"), "max-age=3600")
             elif route == f"/thumb/{name}":
@@ -522,7 +551,7 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
 
         def _post(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
+            if length > (MAX_PICTURE if self.path == "/api/match/upload" else MAX_BODY):
                 self.close_connection = True
                 raise ValueError("The file is too large")
             data = self.rfile.read(length)
@@ -530,6 +559,9 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 before = {item.id for item in studio.library.entries()}
                 item = studio.library.add(unquote(self.headers.get("X-File-Name", "")), data)
                 self._json(item.public() | {"known": item.id in before})
+                return
+            if self.path == "/api/match/upload":
+                self._json(studio.desk.add(unquote(self.headers.get("X-File-Name", "")), data))
                 return
             body = json.loads(data or b"{}")
             routes = {
@@ -543,6 +575,10 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 "/api/export": lambda: studio.export(body),
                 "/api/queue": lambda: studio.control(body["action"]),
                 "/api/reveal": studio.reveal,
+                "/api/match/add": lambda: studio.add_picture(body),
+                "/api/match/remove": lambda: studio.desk.remove(str(body["id"])),
+                "/api/match/start": lambda: studio.match(body),
+                "/api/match/cancel": studio.desk.cancel,
             }
             if self.path in routes:
                 self._json(routes[self.path]())

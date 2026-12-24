@@ -15,6 +15,7 @@ This app uses only NX Studio's rendering engine and brings its own interface and
 
 - **See a filter the moment you click it.** Each filter is measured once on a synthetic color chart and turned into a color table, which then gives instant previews on any photo. When you pause, the preview is replaced by an exact render from Nikon's engine.
 - **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
+- **Make a filter from pictures.** Add 1 to 10 pictures whose look you like, in any common format (JPEG, PNG, HEIC, WebP, AVIF, TIFF, RAW), and get an NP3 file with a similar style. Or add photos you have edited in Lightroom: each is compared with its NEF, even if it was cropped or straightened, and the filter comes very close.
 - **Adjustable strength**, updated live as you drag.
 - **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos. The Mac stays awake until the export is done.
 - **English and Simplified Chinese.** The app follows the system language and can be switched at any time.
@@ -65,6 +66,8 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 - Running NX Studio's engine this way is **not a feature Nikon documents**, so an NX Studio update may break it.
 - Only photos from the original Z7 (firmware 3.80) have been tested systematically.
 - Instant previews are approximate: about ΔE2000 0.6 to 1.6 on average on four photos that were not used to build the tables, and around 3 for photos with very different in-camera settings. Exact previews and exports are not affected.
+- A filter made from liked pictures is similar in style, not identical, because the originals are unknown. In 40 blind tests with hidden filters the average difference on other photos fell from ΔE2000 9.3 to 5.4 with four pictures and to 4.7 with ten; one picture is only a rough hint.
+- A filter made from your edited photos cannot repeat masks, retouching or anything else that a Picture Control lacks. In four tests with simulated edits the difference on photos that were not used fell from ΔE2000 4–9 to 0.6–2.9.
 - A full-size export takes about 3 to 6 seconds per photo, depending on how busy the computer is.
 
 ## Code
@@ -73,6 +76,10 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 |---|---|
 | `nikon_engine.py` | Runs Nikon's engine |
 | `chart.py`, `looks.py` | Create the color chart NEF and measure each filter's color table |
+| `matching.py`, `match_desk.py` | Make a filter from pictures |
+| `align.py` | Finds where a cropped or turned picture lies in its photo |
+| `recipe.py`, `response.py`, `solve.py` | Write NP3 files, predict what each setting does, search for settings |
+| `style.py` | Estimates the look of pictures without originals |
 | `previews.py` | Engine queue and preview cache |
 | `develop.py`, `export_queue.py` | Final images and batch export |
 | `library.py` | Filter library |
@@ -86,7 +93,7 @@ Settings and export history are kept in `~/Library/Application Support/Z7ColorLa
 
 ## License and credits
 
-The code is released under the [MIT license](LICENSE). It is based on [Z5 Color Lab](https://github.com/FrogINcharge/Z5-Color-Lab) and draws on [nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code is released under the [MIT license](LICENSE). It is based on [Z5 Color Lab](https://github.com/FrogINcharge/Z5-Color-Lab) and draws on [nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher) and [picture-control-buddy](https://github.com/good-news-everyone/picture-control-buddy); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **The filters in `filters/` are not covered by the MIT license.** They belong to Nikon and their authors. Every source and its license is listed in [filters/LICENSES.md](filters/LICENSES.md). If you are an author and want a credit corrected or a file removed, please open an issue.
 

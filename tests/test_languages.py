@@ -6,7 +6,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "z7colorlab"
 WEB = SOURCE / "studio_web"
-SPOKEN = ("studio.py", "library.py", "export_queue.py", "nikon_engine.py", "develop.py")
+SPOKEN = ("studio.py", "library.py", "export_queue.py", "nikon_engine.py", "develop.py", "matching.py", "match_desk.py")
 
 
 class Page(HTMLParser):
@@ -56,5 +56,5 @@ class LanguageTests(unittest.TestCase):
 
     def test_the_code_itself_is_english(self):
         for name in (*SPOKEN, "looks.py", "chart.py", "studio_web/index.html"):
-            code = (SOURCE / name).read_text("utf-8").replace("0-我导入的", "")
+            code = (SOURCE / name).read_text("utf-8").replace("0-我导入的", "").replace("0-我仿的色", "")
             self.assertNotRegex(code, "[\u4e00-\u9fff]", name)

@@ -15,6 +15,7 @@
 
 - **点滤镜马上看到效果。** 每款滤镜先用自制的全色域色卡测一次，得到一张颜色表，之后换任何照片都是即时预览；停下后自动换成尼康引擎的准确图。
 - **颜色可信。** 与尼康工坊手动导出相比，平均 ΔE2000 为 0.04。导出始终使用尼康引擎。
+- **用照片仿色。** 放进 1–10 张喜欢的照片，格式不限（JPEG、PNG、HEIC、WebP、AVIF、TIFF、RAW），就能得到一款风格接近的 NP3。也可以放进自己在 Lightroom 里修好的成片：每张都和对应的 NEF 逐点比较，裁切、转正过也没关系，仿得很接近。
 - **强度可调**，拖动时实时变化。
 - **批量导出** JPEG 或 16 位 TIFF，带 sRGB 描述文件和拍摄信息；可暂停、重试，中途崩溃后能接着导，不漏不重。导出期间 Mac 不会自动睡眠。
 - **支持简体中文和英文**，默认跟随系统语言，随时可以切换。
@@ -65,6 +66,8 @@ uv pip install -e .
 - 调用尼康工坊的引擎**不是尼康公开的功能**，尼康工坊升级后可能失效。
 - 只在初代 Z7（固件 3.80）的照片上系统测试过。
 - 即时预览是近似的：在 4 张没参与计算的照片上平均 ΔE2000 约 0.6–1.6；机内设置差别大的照片会偏到 3 左右。准确图和导出不受影响。
+- 用喜欢的照片仿色，结果是风格接近，不会一模一样，因为没有它们的原片。在 40 次隐藏滤镜的盲测里，用 4 张样张，其他照片上的平均 ΔE2000 从 9.3 降到 5.4，用 10 张降到 4.7；只有 1 张时只能算大致参考。
+- 用自己修好的照片仿色，无法还原蒙版、修图等优化校准本身没有的功能。在 4 组模拟调色的测试里，没参与仿色的照片 ΔE2000 从 4–9 降到 0.6–2.9。
 - 导出全尺寸照片约 3–6 秒一张，取决于电脑负载。
 
 ## 代码
@@ -73,6 +76,10 @@ uv pip install -e .
 |---|---|
 | `nikon_engine.py` | 调用尼康引擎 |
 | `chart.py`、`looks.py` | 生成色卡 NEF，测出每款滤镜的颜色表 |
+| `matching.py`、`match_desk.py` | 用照片仿色 |
+| `align.py` | 找出裁切或转过的成片在原片里的位置 |
+| `recipe.py`、`response.py`、`solve.py` | 写 NP3、预测每个参数的作用、搜索参数 |
+| `style.py` | 估计没有原片的照片是什么风格 |
 | `previews.py` | 引擎排队和预览缓存 |
 | `develop.py`、`export_queue.py` | 成片和批量导出 |
 | `library.py` | 滤镜库 |
@@ -87,7 +94,7 @@ uv pip install -e .
 ## 许可和致谢
 
 代码以 [MIT](LICENSE) 发布，基于 [Z5 Color Lab](https://github.com/FrogINcharge/Z5-Color-Lab)，并参考了
-[nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher) 和 [picture-control-buddy](https://github.com/good-news-everyone/picture-control-buddy)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 **`filters/` 里的滤镜不在 MIT 范围内**，版权归尼康和各原作者，来源与许可逐一列在 [filters/LICENSES.zh-CN.md](filters/LICENSES.zh-CN.md)。
 作者如需更正署名或移除，请提交 issue。

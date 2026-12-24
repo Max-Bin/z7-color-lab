@@ -45,7 +45,7 @@ async function speak(language) {
   for (const [text, write] of page) write(t(text));
 }
 /* The library's folders have Chinese names on disk. */
-const FOLDERS = {'尼康云创摄影师配方': 'Nikon Imaging Cloud creators', '尼康云创调色': 'Nikon Imaging Cloud by Nikon', '独立创作者': 'Independent creators', '社区合集': 'Community collections', '电脑生成未实测': 'Computer-generated, untested', '我导入的': 'My imports'};
+const FOLDERS = {'尼康云创摄影师配方': 'Nikon Imaging Cloud creators', '尼康云创调色': 'Nikon Imaging Cloud by Nikon', '独立创作者': 'Independent creators', '社区合集': 'Community collections', '电脑生成未实测': 'Computer-generated, untested', '我导入的': 'My imports', '我仿的色': 'My matches'};
 function folderName(folder) {
   const name = folder.replace(/^\d+-/, '');
   return t(FOLDERS[name] ?? name);
@@ -323,7 +323,7 @@ $('checkAgain').onclick = () => attempt(async () => { if (!engine((await api('/a
 function engine({available}) {
   $('setup').hidden = available; $('welcome').hidden = !available || S.photos.length > 0;
   for (const id of ['dial', 'strip', 'views']) $(id).hidden = !available || !S.photos.length;
-  $('photo').hidden = !available || !S.base; $('openExport').disabled = !available;
+  $('photo').hidden = !available || !S.base; $('openExport').disabled = $('openMatch').disabled = !available;
   return available;
 }
 $('welcome').onsubmit = event => { event.preventDefault(); openPath($('path').value.trim()); };
@@ -339,6 +339,105 @@ const addFilters = files => attempt(async () => {
   $('import').value = '';
   if (last) { categories(); $('category').value = last.category; $('search').value = ''; filterList(); chooseFilter(last.id); }
 });
+/* Making a filter from pictures. "style" pictures can come from anywhere; "pairs" are compared with their NEFs. */
+const M = {pictures: [], adding: 0, state: 'idle'};
+const matchKind = () => $('matchForm').kind.value;
+function drawMatch() {
+  const pairs = matchKind() === 'pairs', working = M.state === 'working', done = M.state === 'done', mixed = M.state === 'mixed', n = M.pictures.length;
+  $('matchHelp').textContent = pairs ? t('Add pictures you finished in Lightroom or another app. Each one is compared with its NEF in the open folder, so the filter comes very close.')
+    : t('Add 1 to 10 pictures that share a look, from anywhere and in any format. More pictures give a closer match. The filter will be similar in style, not identical.');
+  $('picks').replaceChildren(...M.pictures.map(picture => {
+    const box = document.createElement('div'), image = document.createElement('i'), name = document.createElement('span'), remove = document.createElement('button');
+    box.className = 'pick'; image.style.backgroundImage = `url("/picture/${picture.id}")`; box.title = picture.name;
+    name.textContent = !pairs ? picture.name : picture.photo || t('Photo on screen');
+    remove.type = 'button'; remove.textContent = '×'; remove.ariaLabel = t('Remove {name}', {name: picture.name});
+    remove.onclick = () => attempt(async () => { await api('/api/match/remove', {id: picture.id}); M.pictures = M.pictures.filter(p => p !== picture); M.state = 'idle'; drawMatch(); });
+    box.append(image, name, remove); return box;
+  }), ...Array.from({length: M.adding}, () => Object.assign(document.createElement('div'), {className: 'pick busy', innerHTML: '<i></i>'})), $('addPicture'));
+  $('addPicture').hidden = n + M.adding >= 10;
+  $('matchSetup').hidden = working || done; $('skinRow').hidden = pairs; $('matchBar').hidden = !working; $('matchBar').value = M.progress || 0;
+  $('matchNote').textContent = working ? t('Comparing colors and checking the result with the NX Studio engine. This takes up to a minute.')
+    : mixed ? t('These pictures differ a lot in style, so the filter would be a mix that resembles none of them. Remove the odd ones, or continue anyway.') : done ? matchResult(M) : '';
+  $('makeFilter').textContent = mixed ? t('Continue anyway') : done ? t('Show the filter') : t('Make filter');
+  $('makeFilter').hidden = working; $('makeFilter').disabled = !n || M.adding > 0;
+  $('closeMatch').textContent = done ? t('Close') : working ? t('Stop') : t('Cancel');
+}
+function matchResult({kind, filter, used, skipped, before, after, unseen}) {
+  const {name} = label(filter), parts = [t('“{name}” is ready, in My matches.', {name})];
+  if (kind === 'style') parts.push(t('It imitates the style of your pictures. Compare it on a few photos, and use the strength slider if it is too strong.'));
+  else {
+    parts.push(t('The average color difference to your edited photos fell from {before} to {after} (ΔE2000; below 2 is hard to see).', {before, after}));
+    if (unseen !== null) parts.push(t('On photos that were left out as a test it was about {unseen}.', {unseen}));
+    if (skipped.length) parts.push(t('Not used, because no matching NEF was found: {names}', {names: skipped.join(t(', '))}));
+  }
+  return parts.join('\n');
+}
+async function addPictures(items, send) {
+  if (!$('match').open) openMatch();
+  $('matchError').textContent = ''; M.state = 'idle';
+  const free = 10 - M.pictures.length;
+  if (items.length > free) $('matchError').textContent = t('Ten pictures are the most that can be used at once');
+  items = items.slice(0, free); M.adding += items.length; drawMatch();
+  for (const item of items) {
+    try { M.pictures.push(await send(item)); }
+    catch (error) { $('matchError').textContent = (item.name ?? item.split('/').pop()) + t(': ') + told(error.message); }
+    M.adding--; drawMatch();
+  }
+}
+const addFiles = files => addPictures(files, async file => {
+  const response = await fetch('/api/match/upload', {method: 'POST', body: file, headers: {'X-File-Name': encodeURIComponent(file.name)}}), data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+});
+const dropPictures = paths => M.state !== 'working' && addPictures(paths, path => api('/api/match/add', {path}));
+const openMatch = () => {
+  if (document.querySelector('dialog[open]')) return;
+  if (M.state !== 'working') M.state = 'idle';
+  if (!$('matchName').value) {
+    let n = 1; const taken = new Set(S.filters.map(f => f.name));
+    while (taken.has(t('My look {n}', {n}))) n++;
+    $('matchName').value = t('My look {n}', {n});
+  }
+  $('matchError').textContent = ''; drawMatch(); $('match').showModal();
+};
+async function watchMatch() {
+  const status = await api('/api/match'), was = M.state;
+  Object.assign(M, status); drawMatch();
+  if (status.state === 'working') { setTimeout(() => watchMatch().catch(() => {}), 400); return; }
+  if (status.state === 'failed') $('matchError').textContent = told(status.error);
+  if (status.state === 'done' && was === 'working') {
+    if (!S.filters.some(f => f.id === status.filter.id)) S.filters.unshift(status.filter);
+    const chosen = $('category').value; categories(); $('category').value = chosen; filterList();
+    if (!$('match').open) toast(matchResult(status));
+  }
+}
+$('openMatch').onclick = openMatch;
+$('matchForm').onchange = event => { if (event.target.name === 'kind') { M.state = 'idle'; drawMatch(); } };
+$('matchForm').onsubmit = async event => {
+  event.preventDefault(); $('matchError').textContent = '';
+  if (M.state === 'done') {
+    $('match').close(); $('category').value = M.filter.category; $('search').value = ''; filterList(); chooseFilter(M.filter.id); $('matchName').value = ''; M.state = 'idle';
+    return;
+  }
+  try {
+    await api('/api/match/start', {kind: matchKind(), name: $('matchName').value, skin: $('skin').checked, anyway: M.state === 'mixed', photo: S.photo});
+    M.state = 'working'; M.progress = 0; await watchMatch();
+  } catch (error) { $('matchError').textContent = told(error.message); }
+};
+$('match').oncancel = event => { if (M.state === 'working') event.preventDefault(); };
+$('closeMatch').onclick = () => {
+  if (M.state === 'working') { attempt(() => api('/api/match/cancel', {})); return; }
+  if (M.state === 'done') $('matchName').value = '';
+  $('match').close();
+};
+$('addPicture').onclick = event => {
+  if (!native) return;  // the Mac app has its own file dialog
+  event.preventDefault(); attempt(async () => { const paths = await native.postMessage({pick: 'pictures'}); if (paths?.length) dropPictures(paths); });
+};
+$('pictures').onchange = () => { const files = [...$('pictures').files]; $('pictures').value = ''; addFiles(files); };
+$('match').ondragover = event => { event.preventDefault(); $('match').classList.add('over'); };
+$('match').ondragleave = () => $('match').classList.remove('over');
+$('match').ondrop = event => { event.preventDefault(); $('match').classList.remove('over'); if (M.state !== 'working') addFiles([...event.dataTransfer.files]); };
 function categories() {
   const counts = new Map();
   S.filters.forEach(f => counts.set(f.category, (counts.get(f.category) || 0) + 1));
@@ -352,7 +451,7 @@ function languages({chosen, all}) {
 $('language').onchange = () => attempt(async () => {
   const now = await api('/api/language', {language: $('language').value}), chosen = $('category').value;
   await speak(now.current);
-  languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); exportLabel(); drawTiles(); queue(S.queue);
+  languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); exportLabel(); drawTiles(); queue(S.queue); $('matchName').value = '';
   S.shots.forEach(shot => shot.lastChild.ariaLabel = t('Select {name}', {name: shot.title}));
 });
 $('search').oninput = $('category').onchange = filterList;
@@ -392,6 +491,7 @@ attempt(async () => {
   S.filters = state.filters; S.stars = new Set(state.favorites.filter(id => state.filters.some(f => f.id === id))); categories();
   $('category').value = [...$('category').options].map(o => o.value).find(v => v.startsWith('1-')) || '';
   if (state.export.folder) { $('target').value = state.export.folder; $('exportForm').format.value = state.export.format; $('quality').value = state.export.quality; $('edge').value = state.export.edge || ''; }
+  M.pictures = (await api('/api/match')).pictures;
   queue(state.queue); filterList(); chooseFilter(null); S.example = state.example; loadPhotos(state); engine(state.engine); layers();
   native?.postMessage({ready: true});
   if (native) addEventListener('contextmenu', event => { if (!event.target.matches('input')) event.preventDefault(); });

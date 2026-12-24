@@ -11,6 +11,7 @@
   <div class="find">
     <input id="search" type="search" placeholder="Search filters" aria-label="Search filters">
     <select id="category" aria-label="Filter folder"></select>
+    <button id="openMatch">Make a filter from pictures</button>
   </div>
   <div id="tiles" role="listbox" aria-label="Filter list" tabindex="0"><div id="room" role="presentation"></div></div>
   <div class="foot"><span id="count"></span><select id="language" aria-label="Language"></select><label class="link">Import NP3<input id="import" type="file" accept=".np3,.NP3" multiple class="unseen"></label></div>
@@ -74,6 +75,26 @@
     <p id="exportNote"></p>
     <p id="exportError" role="alert"></p>
     <div class="buttons"><button type="button" id="closeSheet" class="quiet">Cancel</button><button class="go" id="start"></button></div>
+  </form>
+</dialog>
+
+<dialog id="match" aria-labelledby="matchTitle">
+  <form id="matchForm">
+    <h2 id="matchTitle">Make a filter from pictures</h2>
+    <div id="matchSetup">
+      <div class="choice" role="radiogroup" aria-labelledby="matchTitle">
+        <label><input type="radio" name="kind" value="style" checked><span>Pictures I like</span></label>
+        <label><input type="radio" name="kind" value="pairs"><span>Photos I have edited</span></label>
+      </div>
+      <p id="matchHelp"></p>
+      <div id="picks"><label id="addPicture">Add pictures<input id="pictures" type="file" multiple class="unseen"></label></div>
+      <label class="row">Name<input id="matchName" type="text" maxlength="60" spellcheck="false" autocomplete="off"></label>
+      <label id="skinRow" class="row tick"><span></span><span><input id="skin" type="checkbox" checked>Keep skin tones natural</span></label>
+    </div>
+    <progress id="matchBar" max="1" value="0" hidden></progress>
+    <p id="matchNote" role="status"></p>
+    <p id="matchError" role="alert"></p>
+    <div class="buttons"><button type="button" id="closeMatch" class="quiet">Cancel</button><button class="go" id="makeFilter">Make filter</button></div>
   </form>
 </dialog>
 
