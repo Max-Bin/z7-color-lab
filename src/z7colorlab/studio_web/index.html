@@ -12,15 +12,15 @@
     <input id="search" type="search" placeholder="Search filters" aria-label="Search filters">
     <select id="category" aria-label="Filter folder"></select>
   </div>
-  <div id="tiles" role="listbox" aria-label="Filter list" tabindex="0"><div id="room"></div></div>
+  <div id="tiles" role="listbox" aria-label="Filter list" tabindex="0"><div id="room" role="presentation"></div></div>
   <div class="foot"><span id="count"></span><select id="language" aria-label="Language"></select><label class="link">Import NP3<input id="import" type="file" accept=".np3,.NP3" multiple class="unseen"></label></div>
 </aside>
 
 <main>
   <header>
     <button id="folder" class="quiet" title="Open another photo folder"></button>
-    <div id="views" class="choice" role="radiogroup" aria-label="View">
-      <button role="radio" data-view="before">Before</button><button role="radio" data-view="split">Compare</button><button role="radio" data-view="after">After</button>
+    <div id="views" class="choice" role="group" aria-label="View">
+      <button data-view="before">Before</button><button data-view="split">Compare</button><button data-view="after">After</button>
     </div>
     <div class="end">
       <button id="progress" class="quiet" hidden></button>

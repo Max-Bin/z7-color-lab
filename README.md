@@ -16,7 +16,7 @@ This app uses only NX Studio's rendering engine and brings its own interface and
 - **See a filter the moment you click it.** Each filter is measured once on a synthetic color chart and turned into a color table, which then gives instant previews on any photo. When you pause, the preview is replaced by an exact render from Nikon's engine.
 - **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
 - **Adjustable strength**, updated live as you drag.
-- **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos.
+- **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos. The Mac stays awake until the export is done.
 - **English and Simplified Chinese.** The app follows the system language and can be switched at any time.
 - **2013 filters included**, with search, favorites and import of your own NP3 files. 1685 of them work on the computer; 328 are in an older format for in-camera use. 1247 were computer-generated from film data and are untested.
 - **Your photos stay on your computer.** NEF files are only read, and existing files are never overwritten.
@@ -56,6 +56,7 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 | ↑ ↓ | Previous or next filter |
 | Space (hold) | Show the original |
 | ⌘A | Select all photos |
+| ⌘R | Reload the folder, for example after copying more photos into it |
 | F | Add the current filter to favorites |
 | Shift + checkbox | Select a range of photos |
 

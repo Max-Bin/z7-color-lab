@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-const S = {photos: [], filters: [], shown: [], photo: null, filter: null, view: 'split', split: 50, checked: new Set(), tiles: {}, stars: new Set(), queue: null, turn: 0};
+const S = {photos: [], filters: [], shown: [], photo: null, filter: null, view: 'split', split: 50, checked: new Set(), tiles: {}, stars: new Set(), shots: new Map(), queue: null, left: 0, turn: 0};
 
 const native = window.webkit?.messageHandlers?.z7;
 
@@ -77,13 +77,15 @@ function filterCount() {
 }
 /* Until a folder is open, an example photo shows what the filters do. */
 const shown = () => S.photo ?? (S.example ? 'example' : null);
-function drawTiles() {
+function drawTiles(scrolled) {
   const n = columns(), box = $('tiles'), room = $('room'), wide = (box.clientWidth - 14) / n, focus = document.activeElement?.dataset?.index;
   room.style.height = Math.ceil(S.shown.length / n) * ROW + 8 + 'px';
   const first = Math.max(0, Math.floor(box.scrollTop / ROW) - 1) * n, last = Math.ceil((box.scrollTop + box.clientHeight) / ROW + 1) * n;
+  if (scrolled === true && S.drawn === first + ' ' + last) return;
+  S.drawn = first + ' ' + last;
   room.replaceChildren(...S.shown.slice(first, last).map((filter, offset) => {
     const index = first + offset, id = filter?.id ?? null, tile = document.createElement('button');
-    tile.className = 'tile'; tile.role = 'option'; tile.tabIndex = -1; tile.dataset.index = index;
+    tile.className = 'tile'; tile.role = 'option'; tile.tabIndex = -1; tile.dataset.index = index; tile.id = 'tile' + index;
     tile.ariaSelected = id === S.filter; tile.title = `${label(filter).name}\n${label(filter).from}`;
     tile.style.left = 12 + index % n * wide + 'px'; tile.style.width = wide - 10 + 'px'; tile.style.top = 5 + Math.floor(index / n) * ROW + 'px';
     const picture = document.createElement('span'), name = document.createElement('span');
@@ -100,6 +102,8 @@ function drawTiles() {
     tile.onclick = () => chooseFilter(id);
     return tile;
   }));
+  const chosen = room.querySelector('[aria-selected=true]');
+  if (chosen) box.setAttribute('aria-activedescendant', chosen.id); else box.removeAttribute('aria-activedescendant');
   if (focus !== undefined) room.querySelector(`[data-index="${focus}"]`)?.focus({preventScroll: true});
 }
 async function askTiles() {
@@ -144,7 +148,7 @@ async function show() {
     if (S.base !== photo) {
       $('base').src = `/large/${photo}`; await $('base').decode();
       if (turn !== S.turn) return;
-      $('effect').removeAttribute('src'); $('photo').hidden = false; fit(); layers();
+      S.base = photo; $('effect').removeAttribute('src'); $('photo').hidden = false; fit(); layers();
     }
     if (filter && S.tiles[filter]) {
       const quick = Object.assign(new Image(), {src: `/quick/${photo}/${filter}`});
@@ -154,14 +158,16 @@ async function show() {
       await new Promise(done => setTimeout(done, 250));
       if (turn !== S.turn) return;
     }
-    const [base, effect] = await Promise.all([api('/api/preview', {photo}), filter ? api('/api/preview', {photo, filter}) : null]);
-    if (turn !== S.turn) return;
-    const images = [base, effect].filter(Boolean).map(({url}) => Object.assign(new Image(), {src: url}));
-    await Promise.all(images.map(image => image.decode()));
-    if (turn !== S.turn) return;
-    $('base').src = base.url; S.base = photo;
-    if (effect) $('effect').src = effect.url; else $('effect').removeAttribute('src');
-    fit(); layers();
+    if (!filter) { $('effect').removeAttribute('src'); layers(); }
+    // Each picture appears as soon as it is ready; the camera's own JPEG stands in for the original until then.
+    const exact = async (place, request) => {
+      const {url} = await api('/api/preview', request), image = Object.assign(new Image(), {src: url});
+      await image.decode();
+      if (turn === S.turn) { $(place).src = url; fit(); layers(); }
+    };
+    const effect = filter && exact('effect', {photo, filter});
+    if (filter) await new Promise(done => setTimeout(done, 100));  // so the filtered picture is first in line
+    await Promise.all([effect, exact('base', {photo})]);
   } catch (error) { if (turn === S.turn) toast(told(error.message)); }
   finally { clearTimeout(note); if (turn === S.turn) $('working').textContent = ''; }
 }
@@ -172,7 +178,7 @@ function layers() {
   $('effect').style.opacity = $('strength').value / 100;
   $('divider').hidden = $('tagBefore').hidden = $('tagAfter').hidden = !split || S.holding; $('tagBefore').style.opacity = S.split > 12 ? 1 : 0; $('tagAfter').style.opacity = S.split < 88 ? 1 : 0; $('divider').style.left = S.split + '%'; $('divider').ariaValueNow = Math.round(S.split);
   $('amount').textContent = S.filter ? $('strength').value : '';
-  document.querySelectorAll('#views button').forEach(b => b.ariaChecked = b.dataset.view === S.view);
+  document.querySelectorAll('#views button').forEach(b => b.ariaPressed = b.dataset.view === S.view);
 }
 function fit() {
   const image = $('base'), stage = $('stage');
@@ -183,7 +189,8 @@ function fit() {
 
 /* Photos */
 function loadPhotos({folder, photos}) {
-  S.photos = photos; S.checked.clear(); S.photo = S.base = null; S.turn++; S.tiles = {};
+  const same = folder === S.folder, still = id => same && photos.some(photo => photo.id === id), current = S.photo;
+  S.photos = photos; S.checked = new Set([...S.checked].filter(still)); S.photo = S.base = S.lastMark = null; S.turn++; S.tiles = {}; S.shots = new Map();
   $('photo').hidden = true; $('welcome').hidden = photos.length > 0 || !$('setup').hidden; $('dial').hidden = $('strip').hidden = $('views').hidden = !photos.length;
   S.folder = folder; nameFolder();
   $('strip').replaceChildren(...photos.map(photo => {
@@ -194,34 +201,35 @@ function loadPhotos({folder, photos}) {
     check.onclick = event => { event.stopPropagation(); mark(photo.id, check.checked, event.shiftKey); };
     shot.onclick = () => choosePhoto(photo.id);
     shot.onkeydown = event => { if (event.target === shot && event.key === 'Enter') choosePhoto(photo.id); };
-    shot.append(image, check);
+    check.checked = S.checked.has(photo.id);
+    shot.append(image, check); S.shots.set(photo.id, shot);
     return shot;
   }));
-  if (photos.length) choosePhoto(photos[0].id); else drawTiles();
+  if (photos.length) choosePhoto(still(current) ? current : photos[0].id); else drawTiles();
   exportLabel();
 }
 function nameFolder() {
   $('folder').textContent = S.folder ? S.folder.split('/').filter(Boolean).pop() + t(', ') + count(S.photos.length, '1 photo', '{n} photos') : ''; $('folder').hidden = !S.folder;
 }
+const tick = () => S.shots.forEach((shot, id) => { if (shot.lastChild.checked !== S.checked.has(id)) shot.lastChild.checked = !shot.lastChild.checked; });
 function mark(id, on, range) {
   const ids = S.photos.map(p => p.id), from = range && S.lastMark ? ids.indexOf(S.lastMark) : ids.indexOf(id), to = ids.indexOf(id);
   for (const each of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) on ? S.checked.add(each) : S.checked.delete(each);
   S.lastMark = id;
-  document.querySelectorAll('.shot').forEach(shot => shot.lastChild.checked = S.checked.has(shot.dataset.id));
+  tick();
   exportLabel();
 }
 function choosePhoto(id) {
+  S.shots.get(S.photo)?.removeAttribute('aria-current');
   S.photo = id; S.tiles = {};
-  document.querySelectorAll('.shot').forEach(shot => {
-    shot.ariaCurrent = shot.dataset.id === id;
-    if (shot.dataset.id === id) shot.scrollIntoView({block: 'nearest', inline: 'nearest'});
-  });
+  S.shots.get(id).ariaCurrent = 'true';
+  S.shots.get(id).scrollIntoView({block: 'nearest', inline: 'nearest'});
   drawTiles(); show(); attempt(askTiles); exportLabel();
 }
 $('all').onclick = () => pickAll(S.checked.size < S.photos.length);
 function pickAll(on) {
   S.checked = new Set(on ? S.photos.map(p => p.id) : []);
-  document.querySelectorAll('.shot').forEach(shot => shot.lastChild.checked = on);
+  tick();
   exportLabel();
 }
 const exporting = () => S.checked.size ? [...S.checked] : S.photo ? [S.photo] : [];
@@ -259,6 +267,7 @@ $('pickTarget').onclick = () => attempt(async () => {
   const folder = native ? await native.postMessage({pick: 'export'}) : (await api('/api/pick', {kind: 'export'})).folder;
   if (folder) $('target').value = folder;
 });
+let queueTimer;
 function queue(status) {
   S.queue = status;
   const {counts: c, total, paused, notice, failures} = status, left = c.pending + c.running, finished = total - left;
@@ -270,7 +279,13 @@ function queue(status) {
   const visible = {pause: left && !paused, resume: left && paused, cancel: c.pending, retry: c.failed && !left};
   document.querySelectorAll('[data-action]').forEach(b => b.hidden = !visible[b.dataset.action]);
   $('reveal').hidden = !c.done;
+  const busy = paused ? 0 : left;
+  if (busy !== S.left) native?.postMessage({left: busy, finished: !left});
+  S.left = busy;
+  // Nothing changes by itself between exports, so then only show that the page is still open.
+  clearTimeout(queueTimer); queueTimer = setTimeout(watchQueue, busy || c.running ? 1000 : 60000);
 }
+const watchQueue = () => api('/api/queue').then(queue).catch(() => { queueTimer = setTimeout(watchQueue, 5000); });
 $('progress').onclick = () => $('queue').showModal();
 $('closeQueue').onclick = () => $('queue').close();
 $('reveal').onclick = () => attempt(() => api('/api/reveal', {}));
@@ -297,7 +312,11 @@ const openExport = () => { if (!$('openExport').hidden && !document.querySelecto
 const dropFilters = files => addFilters(files.map(({name, data}) => new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name)));
 const selectEverything = () => document.activeElement.matches('input[type=text],input[type=search]') ? document.activeElement.select() : pickAll(true);
 const importFilters = () => $('import').click();
-const unfinished = () => S.queue && !S.queue.paused ? S.queue.counts.pending + S.queue.counts.running : 0;
+async function unfinished() {
+  await watchQueue();  // the count on screen can be a second old
+  return S.left;
+}
+const reloadFolder = () => S.folder ? openPath(S.folder) : openFolder();
 $('pickPhotos').onclick = $('folder').onclick = openFolder;
 $('trySamples').onclick = () => attempt(async () => loadPhotos(await api('/api/samples', {})));
 $('checkAgain').onclick = () => attempt(async () => { if (!engine((await api('/api/state')).engine)) toast(t('NX Studio is still not installed')); });
@@ -314,7 +333,8 @@ const addFilters = files => attempt(async () => {
   for (const file of files) {
     const response = await fetch('/api/import', {method: 'POST', body: file, headers: {'X-File-Name': encodeURIComponent(file.name)}}), data = await response.json();
     if (!response.ok) { toast(file.name + t(': ') + told(data.error)); continue; }
-    S.filters.unshift(last = data);
+    if (data.known) toast(t('Already in the library: {name}', {name: label(data).name})); else S.filters.unshift(data);
+    last = data;
   }
   $('import').value = '';
   if (last) { categories(); $('category').value = last.category; $('search').value = ''; filterList(); chooseFilter(last.id); }
@@ -333,10 +353,11 @@ $('language').onchange = () => attempt(async () => {
   const now = await api('/api/language', {language: $('language').value}), chosen = $('category').value;
   await speak(now.current);
   languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); exportLabel(); drawTiles(); queue(S.queue);
-  document.querySelectorAll('.shot').forEach(shot => shot.lastChild.ariaLabel = t('Select {name}', {name: shot.title}));
+  S.shots.forEach(shot => shot.lastChild.ariaLabel = t('Select {name}', {name: shot.title}));
 });
 $('search').oninput = $('category').onchange = filterList;
-$('tiles').onscroll = drawTiles;
+let scrolling;
+$('tiles').onscroll = () => { cancelAnimationFrame(scrolling); scrolling = requestAnimationFrame(() => drawTiles(true)); };
 addEventListener('resize', () => { fit(); drawTiles(); });
 addEventListener('keydown', event => {
   if (document.querySelector('dialog[open]') || event.target.matches('input:not([type=checkbox]),select,#divider') && event.target !== $('divider')) return;
@@ -375,5 +396,4 @@ attempt(async () => {
   native?.postMessage({ready: true});
   if (native) addEventListener('contextmenu', event => { if (!event.target.matches('input')) event.preventDefault(); });
   setInterval(() => askTiles().catch(() => {}), 400);
-  setInterval(() => api('/api/queue').then(queue).catch(() => {}), 1000);
 });

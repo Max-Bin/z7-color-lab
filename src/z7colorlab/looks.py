@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import struct
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -19,7 +19,7 @@ import rawpy
 import tifffile
 from PIL import Image, ImageFilter
 
-from .chart import ChartError, build_chart
+from .chart import build_chart
 from .nikon_engine import EngineError, NikonEngine
 from .picture_control import _read_records
 from .previews import BACKGROUND, EngineSlots
@@ -101,6 +101,11 @@ def _flat_spots(image: np.ndarray) -> np.ndarray:
     return found[:: max(1, len(found) // _SAMPLES)]
 
 
+@lru_cache(4096)
+def _table_name(np3: bytes) -> str:
+    return hashlib.sha256(np3).hexdigest()[:32] + ".npy"
+
+
 class LookTables:
     def __init__(self, folder: Path, engine: NikonEngine, slots: EngineSlots, starter: Optional[Path] = None):
         """``starter`` holds tables that ship with the app, used until better ones are measured."""
@@ -147,7 +152,7 @@ class LookTables:
             self._fit = (spots, colors, *_corners(colors), solver)
 
     def _path(self, np3: bytes) -> Path:
-        return self.folder / (hashlib.sha256(np3).hexdigest()[:32] + ".npy")
+        return self.folder / _table_name(np3)
 
     def has(self, np3: bytes) -> bool:
         return self._path(np3).is_file()

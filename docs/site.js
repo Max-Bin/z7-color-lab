@@ -7,6 +7,15 @@ const folder = after.getAttribute('src').replace(/[^/]*$/, '');
 let wanted = 0;
 let opening = 0;
 
+/* Phones get the smaller file. */
+function picture(look) {
+  const image = new Image();
+  image.sizes = after.sizes;
+  image.srcset = `${folder}${look}-medium.webp 960w, ${folder}${look}.webp 1800w`;
+  image.src = `${folder}${look}.webp`;
+  return image;
+}
+
 function setSplit(value) {
   photo.style.setProperty('--split', value + '%');
 }
@@ -28,10 +37,9 @@ document.querySelector('.strip').addEventListener('click', async event => {
   for (const other of document.querySelectorAll('.strip button')) other.setAttribute('aria-pressed', other === button);
   name.textContent = button.querySelector('span').textContent;
   author.textContent = button.dataset.by;
-  const image = new Image();
-  image.src = folder + button.dataset.look + '.webp';
+  const image = picture(button.dataset.look);
   try { await image.decode(); } catch { return; }
-  if (turn === wanted) after.src = image.src;
+  if (turn === wanted) { after.srcset = image.srcset; after.src = image.src; }
 });
 
 // Once on arrival, the line slides in to show that the photo can be compared.
@@ -51,5 +59,5 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
 // Load the other looks once the page is settled, so that every click is instant.
 addEventListener('load', () => setTimeout(() => {
   if (navigator.connection?.saveData) return;
-  for (const button of document.querySelectorAll('.strip button')) new Image().src = folder + button.dataset.look + '.webp';
+  for (const button of document.querySelectorAll('.strip button')) picture(button.dataset.look);
 }, 600));

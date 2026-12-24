@@ -70,7 +70,8 @@ class LookTests(unittest.TestCase):
             colors = np.random.default_rng(2).random((30000, 3)).astype(np.float32)
             entries, weights = looks._corners(colors)
             tables._fit = (np.arange(30000), colors, entries, weights, looks._solver(entries, weights).astype(np.float32))
-            look = lambda c: np.stack([c[..., 0] ** 1.3, c[..., 1] * 0.7 + 0.1, c[..., 2] * 0.5 + c[..., 0] * 0.3], -1)
+            def look(c):
+                return np.stack([c[..., 0] ** 1.3, c[..., 1] * 0.7 + 0.1, c[..., 2] * 0.5 + c[..., 0] * 0.3], -1)
             image = np.zeros((102, 302, 3), np.float32)
             image[1:-1, 1:-1] = look(colors).reshape(100, 300, 3)
             tables._render = lambda np3, priority: image

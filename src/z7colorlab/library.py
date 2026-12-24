@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -24,6 +24,7 @@ class Filter:
     group: str
     path: Path
     usable: bool
+    data: bytes = field(repr=False)
 
     def public(self) -> dict:
         return {"id": self.id, "name": self.name, "category": self.category, "group": self.group}
@@ -46,13 +47,15 @@ class FilterLibrary:
 
     def _describe(self, path: Path) -> Filter:
         parts = path.relative_to(self.own if path.is_relative_to(self.own) else self.root).parts
+        data = path.read_bytes()
         return Filter(
             hashlib.sha1("/".join(parts).encode()).hexdigest()[:12],
             path.stem,
             parts[0] if len(parts) > 1 else "Other",
             " / ".join(parts[1:-1]),
             path,
-            _is_flexible(path.read_bytes()),
+            _is_flexible(data),
+            data,
         )
 
     def refresh(self) -> None:
@@ -77,12 +80,15 @@ class FilterLibrary:
             return self._filters[filter_id]
 
     def read(self, filter_id: str) -> bytes:
-        return self.get(filter_id).path.read_bytes()
+        return self.get(filter_id).data
 
     def add(self, filename: str, data: bytes) -> Filter:
-        """Copy a file into the library, never replacing another one."""
+        """Copy a file into the library, never replacing another one. A recipe that is already there is returned as it is."""
         if not _is_flexible(data):
             raise ValueError("This is not a Flexible Color NP3 file, so it cannot be used on the computer")
+        known = next((item for item in self.entries() if item.data == data), None)
+        if known:
+            return known
         stem = re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", Path(filename).stem).strip(". ")[:80] or "Untitled"
         folder = self.own / IMPORTED
         folder.mkdir(parents=True, exist_ok=True)

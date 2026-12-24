@@ -67,7 +67,9 @@ class WebTests(unittest.TestCase):
 
     def test_import(self):
         status, item = self.ask("/api/import", synthetic_flexible_np3(), {"X-File-Name": "%E6%96%B0.NP3"})
-        self.assertEqual((status, item["name"], item["category"]), (200, "新", "0-我导入的"))
+        self.assertEqual((status, item["name"], item["known"]), (200, "Soft", True))
+        status, item = self.ask("/api/import", synthetic_flexible_np3("NEW"), {"X-File-Name": "%E6%96%B0.NP3"})
+        self.assertEqual((status, item["name"], item["category"], item["known"]), (200, "新", "0-我导入的", False))
         self.assertEqual(self.ask("/api/import", b"junk", {"X-File-Name": "x.NP3"})[0], 400)
 
     def test_other_sites_and_paths_are_refused(self):
@@ -124,6 +126,37 @@ class WebTests(unittest.TestCase):
             other.listen()
             with self.assertRaises(OSError):
                 make_server(self.studio, other.getsockname()[1])
+
+    def test_waits_for_nx_studio_to_be_installed(self):
+        self.ask("/api/folder", {"path": str(self.dir / "照片")})
+        photo = next(iter(self.studio.photos))
+        missing = mock.Mock(available=False, version="", detail="")
+        with mock.patch.object(self.studio.engine, "status", return_value=missing):
+            self.ask("/api/focus", {"photo": photo, "filters": []})
+            time.sleep(0.1)
+            self.assertIsNone(self.studio.looks_ready)
+            self.assertEqual(self.studio._failed, set())
+        self.ask("/api/focus", {"photo": photo, "filters": []})
+        for _ in range(200):
+            if self.studio.looks_ready is not None:
+                break
+            time.sleep(0.02)
+        self.assertIsNotNone(self.studio.looks_ready)
+
+    def test_tables_that_came_with_the_app_are_refined_only_in_a_pause(self):
+        self.studio._wake.acquire()  # keeps the background threads out
+        self.addCleanup(self.studio._wake.release)
+        self.studio.open_folder(self.dir / "照片")
+        self.studio._photo = next(iter(self.studio.photos.values()))
+        self.studio._visible = [item.id for item in self.studio.library.entries()]
+        self.studio.looks_ready = True
+        with mock.patch.object(self.studio.looks, "available", return_value=False):
+            self.assertEqual(self.studio._next_task()[0], self.studio._visible[0])
+        with mock.patch.object(self.studio.looks, "available", return_value=True):
+            self.studio._active = time.monotonic()
+            self.assertIsNone(self.studio._next_task())
+            self.studio._active -= 60
+            self.assertEqual(self.studio._next_task()[0], self.studio._visible[0])
 
     def test_last_folder_is_remembered(self):
         self.ask("/api/folder", {"path": str(self.dir / "照片")})

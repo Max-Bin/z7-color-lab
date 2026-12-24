@@ -125,5 +125,6 @@
  "Check again": "重新检查",
  "NX Studio is still not installed": "还没有找到尼康工坊",
  "Select all": "全选",
- "Clear selection": "取消选择"
+ "Clear selection": "取消选择",
+ "Already in the library: {name}": "滤镜库里已经有了：{name}"
 }

@@ -6,16 +6,24 @@ import WebKit
 
 let website = URL(string: "https://max-bin.github.io/z7-color-lab/")!
 let releases = URL(string: "https://github.com/Max-Bin/z7-color-lab/releases/latest")!
+let latest = URL(string: "https://api.github.com/repos/Max-Bin/z7-color-lab/releases/latest")!
+#if arch(arm64)
+let download = releases.appendingPathComponent("download/Z7-Color-Lab-Apple-silicon.dmg")
+#else
+let download = releases.appendingPathComponent("download/Z7-Color-Lab-Intel.dmg")
+#endif
 
 /// Menu words. English is the key; add a language by adding a table.
 let words: [String: [String: String]] = ["zh": [
     "About Z7 Color Lab": "关于 Z7 Color Lab", "Check for Updates…": "检查更新…", "Hide Z7 Color Lab": "隐藏 Z7 Color Lab", "Hide Others": "隐藏其他",
-    "Show All": "全部显示", "Quit Z7 Color Lab": "退出 Z7 Color Lab", "File": "文件", "Open Folder…": "打开文件夹…", "Import NP3…": "导入 NP3…",
+    "Show All": "全部显示", "Quit Z7 Color Lab": "退出 Z7 Color Lab", "File": "文件", "Open Folder…": "打开文件夹…", "Reload Folder": "重新载入文件夹", "Import NP3…": "导入 NP3…",
     "Export…": "导出…", "Edit": "编辑", "Undo": "撤销", "Redo": "重做", "Cut": "剪切", "Copy": "拷贝", "Paste": "粘贴", "Select All": "全选",
     "View": "显示", "Enter Full Screen": "进入全屏幕", "Window": "窗口", "Minimize": "最小化", "Zoom": "缩放", "Help": "帮助", "Z7 Color Lab Website": "Z7 Color Lab 网站",
     "Choose a photo folder": "选择照片文件夹", "Choose where to export": "选择导出到哪里", "Choose": "选择",
     "Photos are still being exported": "照片还在导出",
     "If you quit now, the remaining photos will be waiting the next time you open Z7 Color Lab.": "如果现在退出，剩下的照片会在下次打开 Z7 Color Lab 时等你继续。",
+    "You have the latest version": "已经是最新版本", "Version %@ is available": "有新版本 %@", "You have version %@.": "当前版本是 %@。",
+    "Download": "下载", "Later": "以后再说", "Release Notes": "更新说明", "OK": "好",
     "Keep Exporting": "继续导出", "Quit": "退出", "Z7 Color Lab has stopped": "Z7 Color Lab 已停止",
     "Open it again to continue. Your photos are not affected.": "请重新打开。你的照片不受影响。",
 ]]
@@ -187,6 +195,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             window.makeFirstResponder(web)
             if !waiting.isEmpty { open(waiting); waiting = [] }
         }
+        if let left = body["left"] as? Int {
+            NSApp.dockTile.badgeLabel = left > 0 ? String(left) : nil
+            if left == 0, body["finished"] as? Bool == true { NSApp.requestUserAttention(.informationalRequest) }  // only bounces while in the background
+        }
         guard let kind = body["pick"] as? String else { return (nil, nil) }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -237,7 +249,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             item("Hide Z7 Color Lab", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(), item("Quit Z7 Color Lab", #selector(NSApplication.terminate(_:)), "q"),
         ])
-        _ = menu("File", [item("Open Folder…", #selector(openFolder), "o"), item("Import NP3…", #selector(importFilters), "i"), .separator(), item("Export…", #selector(export), "e")])
+        _ = menu("File", [item("Open Folder…", #selector(openFolder), "o"), item("Reload Folder", #selector(reloadFolder), "r"), .separator(), item("Import NP3…", #selector(importFilters), "i"), .separator(), item("Export…", #selector(export), "e")])
         _ = menu("Edit", [
             item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(), item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(selectEverything), "a"),
@@ -248,7 +260,36 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         NSApp.mainMenu = bar
     }
 
-    @objc func checkUpdates() { NSWorkspace.shared.open(releases) }
+    /// Asks GitHub for the newest version, and only when the user chooses the menu item.
+    @objc func checkUpdates() {
+        Task { @MainActor in
+            var request = URLRequest(url: latest, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+            request.setValue("Z7-Color-Lab", forHTTPHeaderField: "User-Agent")
+            guard let (data, _) = try? await URLSession(configuration: .ephemeral).data(for: request),
+                  let tag = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["tag_name"] as? String else {
+                NSWorkspace.shared.open(releases)
+                return
+            }
+            let newest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+            let alert = NSAlert()
+            alert.informativeText = String(format: t("You have version %@."), current)
+            guard newest.compare(current, options: .numeric) == .orderedDescending else {
+                alert.messageText = t("You have the latest version")
+                alert.addButton(withTitle: t("OK"))
+                await alert.beginSheetModal(for: window)
+                return
+            }
+            alert.messageText = String(format: t("Version %@ is available"), newest)
+            for title in ["Download", "Later", "Release Notes"] { alert.addButton(withTitle: t(title)) }
+            switch await alert.beginSheetModal(for: window) {
+            case .alertFirstButtonReturn: NSWorkspace.shared.open(download)
+            case .alertThirdButtonReturn: NSWorkspace.shared.open(releases)
+            default: break
+            }
+        }
+    }
+    @objc func reloadFolder() { call("reloadFolder()") }
     @objc func openWebsite() { NSWorkspace.shared.open(website) }
     @objc func openFolder() { call("openFolder()") }
     @objc func importFilters() { call("importFilters()") }
@@ -264,8 +305,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
         if quitting || !ready { return .terminateNow }
-        web.evaluateJavaScript("unfinished()") { [self] count, _ in
-            guard (count as? Int ?? 0) > 0 else { return leave(true) }
+        web.callAsyncJavaScript("return await unfinished()", arguments: [:], in: nil, in: .page) { [self] result in
+            guard let count = try? result.get() as? Int, count > 0 else { return leave(true) }
             let alert = NSAlert()
             alert.messageText = t("Photos are still being exported")
             alert.informativeText = t("If you quit now, the remaining photos will be waiting the next time you open Z7 Color Lab.")

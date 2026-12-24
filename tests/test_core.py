@@ -1,18 +1,14 @@
 from __future__ import annotations
 
-import sqlite3
 import struct
 import tempfile
-import time
 import unittest
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
 from z7colorlab.acr import acr_settings, build_acr_xmp, validate_acr_xmp
-from z7colorlab.batch import BatchQueue
 from z7colorlab.color_engine import (
     apply_candidate,
     apply_preview_prediction,
@@ -25,7 +21,6 @@ from z7colorlab.color_engine import (
 from z7colorlab.converter import convert_profile, export_acr, export_candidate
 from z7colorlab.models import Candidate, ColorBlenderBand, ColorGradeBand, FlexibleProfile
 from z7colorlab.picture_control import build_legacy_ncp, build_z5_np3, parse_picture_control
-from z7colorlab.webapp import State, _powershell_dialog_script
 
 
 def synthetic_flexible_np3(name: str = "TESTLOOK") -> bytes:
@@ -280,111 +275,6 @@ class DeterministicConversionTests(unittest.TestCase):
             self.assertEqual(files_a[0].read_bytes(), files_b[0].read_bytes())
             self.assertEqual(files_a[1].read_bytes(), files_b[1].read_bytes())
 
-    def test_analyze_succeeds_without_a_photo(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = write_synthetic_np3(root / "test.NP3")
-            state = State(root, dialog_provider=lambda *_: [str(source)])
-            state.choose("np3")
-            result = state.analyze()
-            self.assertEqual(result["candidate"]["key"], "z5")
-            self.assertIn("acr", result)
-            self.assertIn("color_channels", result["acr"])
-            self.assertNotIn("original", result)
-            self.assertNotIn("effect", result)
-
-    def test_choosing_a_photo_does_not_invalidate_converted_filter(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            photo = root / "photo.jpg"
-            Image.fromarray(np.full((48, 64, 3), 128, dtype=np.uint8), "RGB").save(photo)
-            state = State(root / "runtime", dialog_provider=lambda *_: [str(photo)])
-            state.profile = object()
-            state.candidates = [candidate("z5")]
-            result = state.choose("photo")
-            self.assertEqual(len(state.candidates), 1)
-            self.assertIsNotNone(state.profile)
-            self.assertIn("original", result)
-            self.assertIn("effect", result)
-            self.assertEqual(result["preview_kind"], "JPEG 近似预览")
-
-
-class QueueTests(unittest.TestCase):
-    def test_batch_and_restart_recovery(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source = root / "input.jpg"
-            Image.fromarray(np.full((48, 64, 3), 128, dtype=np.uint8), "RGB").save(source)
-            queue = BatchQueue(root / "queue.sqlite3")
-            job = queue.create_job([source], [("LOOK_A", candidate()), ("LOOK_B", candidate())], root / "out")
-            queue.start(job)
-            deadline = time.time() + 15
-            while time.time() < deadline and queue.summary(job)["done"] < 2:
-                time.sleep(0.05)
-            if queue._worker:
-                queue._worker.join(timeout=5)
-            self.assertEqual(queue.summary(job)["done"], 2)
-            self.assertEqual(len(list((root / "out").rglob("*.jpg"))), 2)
-            self.assertEqual(BatchQueue(root / "queue.sqlite3").latest_job(), job)
-
-            connection = sqlite3.connect(root / "queue.sqlite3")
-            try:
-                connection.execute(
-                    "UPDATE items SET status='running' WHERE id=(SELECT id FROM items WHERE job_id=? LIMIT 1)",
-                    (job,),
-                )
-                connection.commit()
-            finally:
-                connection.close()
-            recovered = BatchQueue(root / "queue.sqlite3")
-            self.assertEqual(recovered.summary(job)["running"], 0)
-
-
-class StateTests(unittest.TestCase):
-    def test_changing_an_input_invalidates_previous_analysis(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = State(Path(directory))
-            state.profile = object()
-            state.candidates = [candidate()]
-            state.invalidate_analysis()
-            self.assertIsNone(state.profile)
-            self.assertEqual(state.candidates, [])
-
-    def test_export_returns_persistent_directory_and_both_file_types(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state = State(root / "runtime")
-            state.profile = FlexibleProfile(
-                path=None,
-                version="0310",
-                name="TESTLOOK",
-                base_profile=1,
-                parameters={},
-            )
-            state.candidates = [candidate()]
-            result = state.export(0, str(root / "export"))
-            self.assertEqual(Path(result["directory"]), (root / "export").resolve())
-            self.assertEqual(state.last_export_directory, (root / "export").resolve())
-            self.assertEqual({Path(path).suffix for path in result["files"]}, {".NP3", ".NCP"})
-            self.assertTrue(all(Path(path).exists() for path in result["files"]))
-            exported_np3 = next(Path(path) for path in result["files"] if Path(path).suffix == ".NP3")
-            parsed = parse_picture_control(exported_np3)
-            self.assertEqual(len(parsed.curve or []), 256)
-            self.assertEqual(parsed.base_profile, state.candidates[0].base_profile)
-
-    def test_acr_export_returns_only_an_importable_xmp(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            state = State(root / "runtime")
-            state.profile = vibrant_profile()
-            state.candidates = [translate_flexible_profile(state.profile)]
-            result = state.export(0, str(root / "export"), "acr")
-            self.assertEqual(result["target"], "acr")
-            self.assertEqual(len(result["files"]), 1)
-            output = Path(result["files"][0])
-            self.assertEqual(output.suffix, ".xmp")
-            self.assertTrue(validate_acr_xmp(output.read_bytes())["ok"])
-
     def test_direct_acr_export_is_deterministic(self):
         profile = vibrant_profile()
         with tempfile.TemporaryDirectory() as directory:
@@ -392,22 +282,6 @@ class StateTests(unittest.TestCase):
             first = export_acr(profile, root / "a")
             second = export_acr(profile, root / "b")
             self.assertEqual(first.read_bytes(), second.read_bytes())
-
-
-class DialogTests(unittest.TestCase):
-    def test_file_picker_is_owned_by_the_foreground_app_window(self):
-        script = _powershell_dialog_script("np3", False, 123456)
-        self.assertIn("$ownerHandle=[IntPtr]::new(123456)", script)
-        self.assertIn("-ReferencedAssemblies ([System.Windows.Forms.Form].Assembly.Location)", script)
-        self.assertIn("SetForegroundWindow($ownerHandle)", script)
-        self.assertIn("BringWindowToTop($ownerHandle)", script)
-        self.assertIn("$d.ShowDialog($owner)", script)
-        self.assertIn("$d.RestoreDirectory=$true", script)
-
-    def test_folder_picker_uses_the_same_owned_modal_path(self):
-        script = _powershell_dialog_script("folder", False, 654321)
-        self.assertIn("System.Windows.Forms.FolderBrowserDialog", script)
-        self.assertIn("$d.ShowDialog($owner)", script)
 
 
 if __name__ == "__main__":

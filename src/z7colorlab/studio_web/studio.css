@@ -58,7 +58,7 @@ header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12
 .choice{display:flex;background:var(--well);border-radius:7px;padding:3px}
 .choice button,.choice span{height:28px;line-height:28px;background:none;color:var(--soft);padding:0 16px;border-radius:5px;transition:background-color var(--quick),color var(--quick)}
 .choice button:hover,.choice label:hover span{color:var(--ink)}
-.choice button[aria-checked=true],.choice :checked+span{background:var(--raised);color:var(--ink)}
+.choice button[aria-pressed=true],.choice :checked+span{background:var(--raised);color:var(--ink)}
 .choice label{position:relative;cursor:pointer}
 .choice span{display:block}
 .choice input{position:absolute;opacity:0;inset:0}

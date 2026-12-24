@@ -37,8 +37,8 @@
 </section>
 <section class="try" aria-label="Try it">
   <div class="photo" style="--split:50%;--strength:1">
-    <img src="images/looks/original.webp" width="1800" height="1200" alt="A white stone tower and a long barn below a wooded hill, under a cloudy sky">
-    <img class="after" src="images/looks/bleachblue.webp" width="1800" height="1200" alt="">
+    <img srcset="images/looks/original-medium.webp 960w, images/looks/original.webp 1800w" sizes="(max-width:860px) 126vw, 100vw" src="images/looks/original.webp" fetchpriority="high" width="1800" height="1200" alt="A white stone tower and a long barn below a wooded hill, under a cloudy sky">
+    <img class="after" srcset="images/looks/bleachblue-medium.webp 960w, images/looks/bleachblue.webp 1800w" sizes="(max-width:860px) 126vw, 100vw" src="images/looks/bleachblue.webp" width="1800" height="1200" alt="">
     <i class="line"></i>
     <span class="tag before">Before</span><span class="tag done">After</span>
     <input class="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Move the line between before and after">

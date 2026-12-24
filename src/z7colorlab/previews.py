@@ -52,7 +52,8 @@ class PreviewCache:
         self.folder, self.engine, self.slots, self.limit = Path(folder), engine, slots, limit
         self.folder.mkdir(parents=True, exist_ok=True)
         self._guard = threading.Lock()
-        self._busy: dict[str, threading.Lock] = {}
+        self._busy: dict[str, list] = {}  # a lock and how many threads want it
+        self._size: Optional[int] = None  # bytes in the cache, once counted
 
     def _path(self, photo: Path, kind: str) -> Path:
         info = photo.stat()
@@ -96,12 +97,16 @@ class PreviewCache:
     @contextmanager
     def _once(self, path: Path) -> Iterator[None]:
         with self._guard:
-            lock = self._busy.setdefault(path.name, threading.Lock())
-        with lock:
-            yield
-        with self._guard:
-            if not lock.locked():
-                self._busy.pop(path.name, None)
+            entry = self._busy.setdefault(path.name, [threading.Lock(), 0])
+            entry[1] += 1
+        try:
+            with entry[0]:
+                yield
+        finally:
+            with self._guard:
+                entry[1] -= 1
+                if not entry[1]:
+                    del self._busy[path.name]
 
     def _store(self, path: Path, write) -> None:
         temporary = path.with_suffix(f".{threading.get_ident()}.part")
@@ -110,19 +115,27 @@ class PreviewCache:
             temporary.replace(path)
         finally:
             temporary.unlink(missing_ok=True)
-        self._trim(keep=path)
+        with self._guard:
+            if self._size is not None:
+                self._size += path.stat().st_size
+            if self._size is None or self._size > self.limit:
+                self._trim(keep=path)
 
     def _trim(self, keep: Path) -> None:
+        """Count the cache; if it is too big, remove the oldest files with some room to spare."""
         files = []
         for path in self.folder.glob("*.jpg"):
             try:
-                files.append((path.stat().st_mtime, path.stat().st_size, path))
+                info = path.stat()
+                files.append((info.st_mtime, info.st_size, path))
             except FileNotFoundError:
                 pass
-        total = sum(size for _, size, _ in files)
+        self._size = sum(size for _, size, _ in files)
+        if self._size <= self.limit:
+            return
         for _, size, path in sorted(files):
-            if total <= self.limit:
+            if self._size <= self.limit * 0.9:
                 return
             if path != keep:
                 path.unlink(missing_ok=True)
-                total -= size
+                self._size -= size

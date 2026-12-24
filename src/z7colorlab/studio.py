@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import webbrowser
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,8 +32,7 @@ from .export_queue import ExportOptions, ExportQueue, check_folder
 from .library import FilterLibrary
 from .looks import NEUTRAL, LookTables
 from .nikon_engine import NikonEngine
-from .previews import BACKGROUND, EngineSlots, PreviewCache
-from .webapp import _open_app
+from .previews import BACKGROUND, INTERACTIVE, EngineSlots, PreviewCache
 
 SUPPORT = Path.home() / "Library" / "Application Support" / "Z7ColorLab"
 CACHE = Path.home() / "Library" / "Caches" / "Z7ColorLab"
@@ -41,6 +41,8 @@ SAMPLE = PROJECT / "samples" / "Z7-colorchecker.NEF"  # CC0; used for the colour
 EXAMPLE = "example"  # stands for the example photo that shows filters before any folder is open
 WEB = Path(__file__).with_name("studio_web")
 PREVIEW_EDGE, TILE_EDGE, MAX_PHOTOS = 2000, 320, 5000
+SETTLED = 1.5  # seconds after a choice before the neighbouring photos are prepared
+PAUSE = 20  # seconds without a choice before the engine is used for improvements
 SOON, IDLE = 2, 9  # between interactive work and exports; after everything else
 UNTESTED = "5-"  # over a thousand generated filters, only measured when looked at
 MAX_BODY = 4 * 1024**2
@@ -100,9 +102,9 @@ class Studio:
         self._neutrals: list[Path] = []
         self._working: set = set()
         self._failed: set = set()
-        self._idle: set = set()
-        self._active = 0.0  # when the user last asked for a picture
+        self._active = 0.0  # when the user last chose or looked for something
         self._small: dict[Path, Image.Image] = {}
+        self._large: Optional[tuple[Path, Image.Image]] = None  # the photo on screen
         for _ in range(2):
             threading.Thread(target=self._prepare_ahead, daemon=True).start()
         self.settings = self._load_settings()
@@ -190,7 +192,9 @@ class Studio:
 
     def preview(self, body: dict) -> dict:
         self._active = time.monotonic()
-        path = self.previews.image(self.photo(body["photo"]), self._recipe(body.get("filter")), PREVIEW_EDGE)
+        recipe = self._recipe(body.get("filter"))
+        # The filtered picture matters more than the exact original, which the camera's JPEG stands in for.
+        path = self.previews.image(self.photo(body["photo"]), recipe, PREVIEW_EDGE, INTERACTIVE if recipe else INTERACTIVE + 1)
         return {"url": f"/image/{path.name}"}
 
     def focus(self, body: dict) -> dict:
@@ -203,6 +207,8 @@ class Studio:
             paths = list(self.photos.values())
         at = paths.index(photo)
         with self._wake:
+            if (photo, visible) != (self._photo, self._visible):
+                self._active = time.monotonic()
             self._photo, self._visible = photo, visible
             self._neutrals = [photo, *paths[at + 1 : at + 3], *paths[max(0, at - 1) : at]]
             self._wake.notify_all()
@@ -226,7 +232,8 @@ class Studio:
             source = self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE)
         if not source or not self.looks.available(recipe):
             raise ValueError("This preview is not ready yet")
-        image = self._small.get(source) if edge == TILE_EDGE else None
+        large = self._large
+        image = self._small.get(source) if edge == TILE_EDGE else large[1] if large and large[0] == source else None
         if image is None:
             with Image.open(source) as opened:
                 image = opened.convert("RGB")
@@ -235,19 +242,23 @@ class Studio:
                 if len(self._small) > 50:
                     self._small.clear()
                 self._small[source] = image
+            else:
+                self._large = source, image
         output = io.BytesIO()
         self.looks.apply(image, recipe).save(output, "JPEG", quality=88)
         return output.getvalue()
 
     def _next_task(self):
         """The most useful thing to prepare now, as (key, work)."""
+        if not self.engine.status().available:  # try again once NX Studio has been installed
+            return None
         def candidates():
             photo = self._photo
             if photo is None:
                 return
             if self.looks_ready is None:
                 if not self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE):
-                    yield photo, lambda: self.previews.image(photo, NEUTRAL, PREVIEW_EDGE, SOON)
+                    yield photo, lambda: self.previews.image(photo, NEUTRAL, PREVIEW_EDGE, INTERACTIVE)
                 yield "chart", self._prepare_looks
                 return
             if self.looks_ready is False:
@@ -255,27 +266,28 @@ class Studio:
                     if not self.previews.cached(photo, self._recipe(item), TILE_EDGE):
                         yield (photo, item), lambda item=item: self.previews.image(photo, self._recipe(item), TILE_EDGE, BACKGROUND)
                 return
+            since = time.monotonic() - self._active
             for index, path in enumerate(self._neutrals):
                 if index == 1:
                     yield from tables(self._visible, SOON)
+                    if since < SETTLED:  # the page is about to ask for the chosen photo itself
+                        return
                 if not self.previews.cached(path, NEUTRAL, PREVIEW_EDGE):
-                    yield path, lambda path=path: self.previews.image(path, NEUTRAL, PREVIEW_EDGE, SOON)
+                    when = SOON if index else INTERACTIVE  # every thumbnail waits for the photo on screen
+                    yield path, lambda path=path, when=when: self.previews.image(path, NEUTRAL, PREVIEW_EDGE, when)
             yield from tables(self._visible, SOON)
-            # Leave one engine free while somebody is choosing, so their picture does not queue.
-            if self._idle & self._working and time.monotonic() - self._active < 20:
+            # Tables that came with the app do for now. Refining them would keep the engine busy
+            # just when somebody is choosing, so it waits for a pause, and for exports.
+            if since < PAUSE:
                 return
-            for item, work in tables([f.id for f in self.library.entries() if not f.category.startswith(UNTESTED)], IDLE):
-                if item not in self._working and item not in self._failed:
-                    self._idle = {item, *(self._idle & self._working)}
-                yield item, work
+            yield from tables(self._visible, IDLE, refine=True)
+            yield from tables([f.id for f in self.library.entries() if not f.category.startswith(UNTESTED)], IDLE, refine=True)
 
-        def tables(items, priority):
+        def tables(items, priority, refine=False):
             for item in items:
                 recipe = self._recipe(item)
-                if not self.looks.has(recipe):
-                    # Refining a table that came with the app can wait until exports are done.
-                    when = IDLE if self.looks.available(recipe) else priority
-                    yield item, lambda recipe=recipe, when=when: self.looks.build(recipe, when)
+                if not (self.looks.has(recipe) if refine else self.looks.available(recipe)):
+                    yield item, lambda recipe=recipe: self.looks.build(recipe, priority)
 
         return next(((key, work) for key, work in candidates() if key not in self._working and key not in self._failed), None)
 
@@ -302,7 +314,8 @@ class Studio:
                         task = None
                     if task:
                         break
-                    self._wake.wait(5)
+                    # Requests wake this up; only the pause after recent use has to be waited out.
+                    self._wake.wait(1 if time.monotonic() - self._active < PAUSE + 10 else 300)
                 key, work = task
                 self._working.add(key)
             try:
@@ -514,8 +527,9 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 raise ValueError("The file is too large")
             data = self.rfile.read(length)
             if self.path == "/api/import":
+                before = {item.id for item in studio.library.entries()}
                 item = studio.library.add(unquote(self.headers.get("X-File-Name", "")), data)
-                self._json(item.public())
+                self._json(item.public() | {"known": item.id in before})
                 return
             body = json.loads(data or b"{}")
             routes = {
@@ -579,6 +593,17 @@ def claim(support: Path):
     except OSError:
         lock.seek(0)
         return None, lock.read().strip()
+
+
+def _open_app(url: str) -> None:
+    """A window of its own in Chrome or Edge, else a tab in the default browser."""
+    for browser in ("Google Chrome", "Microsoft Edge"):
+        path = Path("/Applications") / f"{browser}.app"
+        if path.exists():
+            # -n passes the arguments on even if the browser is already running.
+            subprocess.Popen(["/usr/bin/open", "-na", str(path), "--args", f"--app={url}"], close_fds=False)
+            return
+    webbrowser.open(url)
 
 
 def open_window(support: Path, address: str) -> None:

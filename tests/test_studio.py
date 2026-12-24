@@ -1,5 +1,4 @@
 import os
-import struct
 import subprocess
 import sys
 import tempfile
@@ -120,10 +119,11 @@ class LibraryTests(Base):
         [item] = library.entries()
         self.assertEqual((item.name, item.category, item.group), ("Soft", "1-官方", "人像"))
         self.assertEqual(library.unusable_count(), 1)
-        first, second = (library.add("../../我的/滤:镜.NP3", synthetic_flexible_np3()) for _ in range(2))
+        self.assertEqual(library.add("again.NP3", synthetic_flexible_np3()).id, item.id)
+        first, second = (library.add("../../我的/滤:镜.NP3", synthetic_flexible_np3(name)) for name in ("ONE", "TWO"))
         self.assertEqual((first.name, second.name), ("滤_镜", "滤_镜-2"))
         self.assertEqual(first.path.parent, self.dir / "0-我导入的")
-        self.assertEqual(library.read(second.id), synthetic_flexible_np3())
+        self.assertEqual(library.read(second.id), synthetic_flexible_np3("TWO"))
         with self.assertRaisesRegex(ValueError, "Flexible Color"):
             library.add("x.NP3", b"junk")
         with self.assertRaisesRegex(ValueError, "no longer"):
@@ -154,6 +154,17 @@ class PreviewTests(Base):
         for photo in self.photos(3):
             last = cache.image(photo, None, 320)
         self.assertEqual(list((self.dir / "cache").iterdir()), [last])
+
+    def test_a_large_cache_is_not_counted_again_for_every_picture(self):
+        cache = PreviewCache(self.dir / "cache", FakeEngine(), EngineSlots())
+        photos = self.photos(3)
+        cache.image(photos[0], None, 320)
+        with mock.patch.object(cache, "_trim") as trim:
+            for photo in photos[1:]:
+                cache.image(photo, None, 320)
+        trim.assert_not_called()
+        self.assertEqual(cache._size, sum(p.stat().st_size for p in (self.dir / "cache").iterdir()))
+        self.assertEqual(cache._busy, {})
 
     def test_interactive_work_jumps_the_line(self):
         slots, order, held = EngineSlots(1), [], threading.Event()
@@ -229,6 +240,20 @@ class QueueTests(Base):
         self.assertEqual(self.wait(queue)["counts"]["cancelled"], 3)
         queue.add(self.photos(1), "g", None, ExportOptions(self.dir / "out"))
         self.assertEqual(self.wait(queue)["counts"]["done"], 1)
+
+    def test_the_mac_stays_awake_only_while_exporting(self):
+        engine = FakeEngine()
+        engine.gate = threading.Event()
+        queue = self.queue(engine)
+        queue.add(self.photos(4), "f", None, ExportOptions(self.dir / "out"))
+        self.wait(queue, lambda s: s["counts"]["running"] == 3)
+        awake = queue._awake
+        self.assertIsNone(awake.poll())
+        engine.gate.set()
+        self.wait(queue)
+        queue.close()
+        self.assertIsNotNone(awake.poll())
+        self.assertIsNone(queue._awake)
 
     def test_low_disk_space_pauses_instead_of_failing(self):
         queue = self.queue()

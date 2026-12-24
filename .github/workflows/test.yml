@@ -1,0 +1,21 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv venv --python 3.13
+      - run: uv pip install -e . ruff
+      - run: .venv/bin/ruff check .
+      - run: node --check src/z7colorlab/studio_web/studio.js && node --check docs/site.js
+      - run: swiftc -typecheck -target arm64-apple-macosx13.0 mac/main.swift
+      - run: .venv/bin/python -m unittest discover -s tests

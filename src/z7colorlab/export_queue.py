@@ -1,8 +1,10 @@
 """Restart-safe export queue."""
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from contextlib import contextmanager
@@ -24,7 +26,9 @@ CREATE TABLE IF NOT EXISTS items (
     output TEXT NOT NULL DEFAULT '', size INTEGER, modified INTEGER, error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS item_status ON items(status);
+CREATE INDEX IF NOT EXISTS item_job ON items(job);
 """
+STAY_AWAKE = ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())]  # ends with this program at the latest
 FORMATS = {"jpeg": ".jpg", "tiff": ".tif"}
 
 
@@ -57,6 +61,8 @@ class ExportQueue:
         self._wake = threading.Condition(threading.RLock())
         self._threads: list[threading.Thread] = []
         self._stopping = False
+        self._exporting = 0
+        self._awake: Optional[subprocess.Popen] = None
         self.notice = ""
         with self._db() as db:
             db.executescript(SCHEMA)
@@ -167,9 +173,29 @@ class ExportQueue:
                         ).fetchone()
                         if row and self._has_room(Path(row["folder"])):
                             db.execute("UPDATE items SET status='running',output='' WHERE id=?", (row["item"],))
+                            self._exporting += 1
+                            self._stay_awake()
                             return row
+                if not self._exporting:
+                    self._let_sleep()
                 self._wake.wait()
+            if not self._exporting:
+                self._let_sleep()
         return None
+
+    def _stay_awake(self) -> None:
+        """An unattended export must not stop because the Mac goes to sleep. The display still may."""
+        if self._awake is None:
+            try:
+                self._awake = subprocess.Popen(STAY_AWAKE, stdin=subprocess.DEVNULL, close_fds=False)
+            except OSError:
+                pass  # exporting matters more
+
+    def _let_sleep(self) -> None:
+        if self._awake is not None:
+            self._awake.terminate()
+            self._awake.wait()
+            self._awake = None
 
     def _has_room(self, folder: Path) -> bool:
         try:
@@ -189,8 +215,10 @@ class ExportQueue:
                 outcome = ("done", "")
             except Exception as error:  # one bad photo must not stop the rest
                 outcome = ("failed", str(error)[:500] or type(error).__name__)
-            with self._db() as db:
-                db.execute("UPDATE items SET status=?,error=? WHERE id=?", (*outcome, row["item"]))
+            with self._wake:
+                self._exporting -= 1
+                with self._db() as db:
+                    db.execute("UPDATE items SET status=?,error=? WHERE id=?", (*outcome, row["item"]))
 
     def _export(self, row: sqlite3.Row) -> None:
         source, folder = Path(row["source"]), Path(row["folder"])
