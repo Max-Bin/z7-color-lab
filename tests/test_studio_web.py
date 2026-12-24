@@ -10,7 +10,7 @@ from unittest import mock
 
 from test_core import synthetic_flexible_np3
 from test_studio import FakeEngine
-from z7colorlab.studio import Studio, claim, clear_leftovers, make_server
+from z7colorlab.studio import Studio, claim, clear_leftovers, make_server, open_window
 
 
 class WebTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class WebTests(unittest.TestCase):
     def ask(self, path, body=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         data = body if isinstance(body, (bytes, type(None))) else json.dumps(body)
-        cookie = {"Cookie": f"z7colorlab-{self.port}={self.server.key}"}
+        cookie = {"Host": self.server.host, "Cookie": f"z7colorlab={self.server.key}"}
         connection.request("GET" if body is None else "POST", path, data, cookie | (headers or {}))
         response = connection.getresponse()
         content = response.read()
@@ -71,22 +71,32 @@ class WebTests(unittest.TestCase):
 
     def test_other_sites_and_paths_are_refused(self):
         self.assertEqual(self.ask("/api/state", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.ask("/api/state", headers={"Host": f"127.0.0.1:{self.port}"})[0], 403)
         self.assertEqual(self.ask("/api/queue", {"action": "pause"}, {"Origin": "https://evil.example"})[0], 403)
         for path in ("/image/..%2f..%2fsupport%2fsettings.json", "/../studio.py", "/thumb/nope", "/image/x.jpg"):
             self.assertIn(self.ask(path)[0], (400, 404))
 
     def test_the_key_is_required(self):
-        for cookie in ("", "x=1", f"z7colorlab-{self.port}=wrong"):
+        for cookie in ("", "x=1", "z7colorlab=wrong"):
             self.assertEqual(self.ask("/api/state", headers={"Cookie": cookie})[0], 403)
             self.assertEqual(self.ask("/api/queue", {"action": "cancel"}, {"Cookie": cookie})[0], 403)
-        for path, status in (("/?key=wrong", 403), (f"/api/state?key={self.server.key}", 403), (f"/?key={self.server.key}", 303)):
+        for path, status in (("/?key=wrong", 403), (f"/api/state?key={self.server.key}", 403), (f"/?key={self.server.key}", 200)):
             connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-            connection.request("GET", path)
+            connection.request("GET", path, headers={"Host": self.server.host})
             response = connection.getresponse()
             response.read()
             connection.close()
             self.assertEqual(response.status, status)
         self.assertIn("HttpOnly; SameSite=Strict", response.headers["Set-Cookie"])
+
+    def test_the_key_stays_out_of_process_arguments(self):
+        with mock.patch("z7colorlab.studio._open_app") as opened:
+            for _ in range(2):
+                open_window(self.dir, "http://127.0.0.1:1/?key=secret")
+        self.assertNotIn("secret", opened.call_args.args[0])
+        page = self.dir / "open.html"
+        self.assertEqual(page.stat().st_mode & 0o777, 0o600)
+        self.assertIn("?key=secret", page.read_text())
 
     def test_last_folder_is_remembered(self):
         self.ask("/api/folder", {"path": str(self.dir / "照片")})

@@ -4,11 +4,13 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import hmac
+import html
 import io
 import json
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -292,6 +294,8 @@ class Studio:
 def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
     """The server's ``key`` must come along once in the address; a cookie carries it from then on."""
     key = secrets.token_urlsafe(32)
+    # Cookies ignore ports, so a name of its own keeps the key from other local servers.
+    name = f"z7-{secrets.token_hex(8)}.localhost"
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -314,30 +318,31 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
 
         def _trusted(self) -> bool:
             """Keep other web pages from driving this server through the browser."""
-            host = self.headers.get("Host")
-            port = self.server.server_address[1]
-            return host in (f"127.0.0.1:{port}", f"localhost:{port}") and self.headers.get("Origin", f"http://{host}") == f"http://{host}"
+            host = self.server.host
+            return self.headers.get("Host") == host and self.headers.get("Origin", f"http://{host}") == f"http://{host}"
 
         def _knows_key(self) -> bool:
             try:
-                sent = SimpleCookie(self.headers.get("Cookie", "")).get(self._cookie())
+                sent = SimpleCookie(self.headers.get("Cookie", "")).get("z7colorlab")
             except CookieError:
                 return False
             return sent is not None and hmac.compare_digest(sent.value.encode(), key.encode())
-
-        def _cookie(self) -> str:
-            return f"z7colorlab-{self.server.server_address[1]}"  # cookies are shared between ports
 
         def _sign_in(self) -> bool:
             address = urlparse(self.path)
             sent = parse_qs(address.query).get("key", [""])[0]
             if self.command != "GET" or address.path != "/" or not hmac.compare_digest(sent.encode(), key.encode()):
                 return False
-            self.send_response(303)
-            self.send_header("Set-Cookie", f"{self._cookie()}={key}; HttpOnly; SameSite=Strict; Path=/")
-            self.send_header("Location", "/")
-            self.send_header("Content-Length", "0")
+            # A page rather than a redirect: browsers withhold a strict cookie from redirects that began elsewhere.
+            page = b'<!doctype html><meta http-equiv="refresh" content="0;url=/"><title>Z7 Color Lab</title>'
+            self.send_response(200)
+            self.send_header("Set-Cookie", f"z7colorlab={key}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Content-Type", TYPES[".html"])
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.end_headers()
+            self.wfile.write(page)
             return True
 
         def _answer(self, action) -> None:
@@ -418,6 +423,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
     server.daemon_threads = True
     server.last_seen = time.monotonic()
     server.key = key
+    server.host = f"{name}:{server.server_address[1]}"
     return server
 
 
@@ -460,26 +466,37 @@ def claim(support: Path):
         return None, lock.read().strip()
 
 
+def open_window(support: Path, address: str) -> None:
+    """Hand the browser a private file, because everyone on the computer can read process arguments."""
+    page = support / "open.html"
+    page.unlink(missing_ok=True)
+    with open(page, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as stream:
+        stream.write(f'<!doctype html><meta http-equiv="refresh" content="0;url={html.escape(address)}"><title>Z7 Color Lab</title>')
+    _open_app(page.as_uri())
+
+
 def main() -> int:
     support = Path(os.environ.get("Z7COLORLAB_SUPPORT") or SUPPORT)
     lock, address = claim(support)
     browser = not os.environ.get("Z7COLORLAB_NO_BROWSER")
     if lock is None:
-        print(f"已经在运行：{address}")
+        print("已经在运行")
         if address and browser:
-            _open_app(address)
+            open_window(support, address)
         return 0
     clear_leftovers(Path(tempfile.gettempdir()))
     studio = Studio(default_library(), support)
     server = make_server(studio, int(os.environ.get("Z7COLORLAB_PORT") or 0))
-    url = f"http://127.0.0.1:{server.server_address[1]}/?key={server.key}"
+    url = f"http://{server.host}/?key={server.key}"
     lock.truncate(0)
     lock.write(url)
     lock.flush()
-    print(url, flush=True)
+    print(url if not browser else "Z7 Color Lab 已启动", flush=True)
     if browser:
-        threading.Timer(0.3, _open_app, args=(url,)).start()
+        threading.Timer(0.3, open_window, args=(support, url)).start()
         threading.Thread(target=_stop_when_closed, args=(server, studio), daemon=True).start()
+    # A program started in the background ignores Ctrl-C, so stop tidily on a normal kill too.
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     try:
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
