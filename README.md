@@ -4,12 +4,12 @@ English | [简体中文](README.zh-CN.md)
 
 Apply **Nikon Imaging Cloud (Flexible Color) recipes** to Nikon Z7 NEF photos on a Mac and export them in batches. It is meant to replace the color part of Lightroom.
 
-![Screenshot](docs/screenshot.jpg)
+**[Website](https://max-bin.github.io/z7-color-lab/)**, **[Download for Mac](https://github.com/Max-Bin/z7-color-lab/releases/latest)**
+
+![Z7 Color Lab showing a photo before and after a filter](docs/images/app-en.webp)
 
 The original Z7 does not support Flexible Color in the camera, but Nikon's NX Studio can apply it to Z7 NEF files on a computer.
-This tool uses only NX Studio's rendering engine and brings its own interface and batch export, so you get Nikon's colors without NX Studio's interface.
-
-> The app's interface is currently in Chinese only.
+This app uses only NX Studio's rendering engine and brings its own interface and batch export, so you get Nikon's colors without NX Studio's interface.
 
 ## Features
 
@@ -17,16 +17,26 @@ This tool uses only NX Studio's rendering engine and brings its own interface an
 - **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
 - **Adjustable strength**, updated live as you drag.
 - **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos.
+- **English and Simplified Chinese.** The app follows the system language and can be switched at any time.
 - **2013 filters included**, with search, favorites and import of your own NP3 files. 1685 of them work on the computer; 328 are in an older format for in-camera use. 1247 were computer-generated from film data and are untested.
 - **Your photos stay on your computer.** NEF files are only read, and existing files are never overwritten.
 
 ## Requirements
 
-- macOS (developed and tested on a Mac with Apple silicon)
+- A Mac with macOS 13 or later that can run NX Studio. Developed on Apple silicon; the Intel version has only been tested through Rosetta.
 - [NX Studio](https://downloadcenter.nikonimglib.com/), installed and signed in once; developed with version 1.11.0
-- [uv](https://docs.astral.sh/uv/) (`brew install uv`), which sets up a suitable Python by itself
 
 ## Installation
+
+1. Install NX Studio, open it once and sign in.
+2. Download the latest version for [Apple silicon](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg) or [Intel](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg), open it and drag Z7 Color Lab to Applications.
+3. Open Z7 Color Lab. It is not notarized by Apple, so macOS blocks the first launch. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**. This is needed only once.
+
+Two CC0 sample photos are included; choose **Try the sample photos** on the start screen.
+
+### From source
+
+This needs [uv](https://docs.astral.sh/uv/) (`brew install uv`), which sets up a suitable Python by itself. The interface opens in Chrome or Edge.
 
 ```sh
 git clone https://github.com/Max-Bin/z7-color-lab.git
@@ -36,9 +46,7 @@ uv pip install -e .
 .venv/bin/python launcher.py
 ```
 
-For an app you can double-click, run `scripts/make_app.sh`. It creates `Z7 Color Lab.app` next to the project folder.
-
-`samples/` contains two CC0 NEF files to try it with.
+To build the app and disk image, run `scripts/build_looks.py` once and then `scripts/make_dmg.sh`. The Xcode command line tools are required.
 
 ## Keyboard shortcuts
 
@@ -47,6 +55,7 @@ For an app you can double-click, run `scripts/make_app.sh`. It creates `Z7 Color
 | ← → | Previous or next photo |
 | ↑ ↓ | Previous or next filter |
 | Space (hold) | Show the original |
+| ⌘A | Select all photos |
 | F | Add the current filter to favorites |
 | Shift + checkbox | Select a range of photos |
 
@@ -67,6 +76,8 @@ For an app you can double-click, run `scripts/make_app.sh`. It creates `Z7 Color
 | `develop.py`, `export_queue.py` | Final images and batch export |
 | `library.py` | Filter library |
 | `studio.py`, `studio_web/` | Local interface, reachable only from this computer |
+| `studio_web/languages/` | Translations; copy `zh.json` to add a language |
+| `mac/` | Native Mac window, icon and disk image |
 
 Run the tests with `.venv/bin/python -m unittest discover -s tests`.
 

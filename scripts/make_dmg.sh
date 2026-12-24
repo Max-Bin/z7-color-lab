@@ -52,7 +52,8 @@ codesign --force $options --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 
 swift mac/background.swift "$work/art"
-image="dist/Z7-Color-Lab-$version-$arch.dmg"
+case $arch in arm64) name=Apple-silicon ;; *) name=Intel ;; esac
+image="dist/Z7-Color-Lab-$name.dmg"  # no version, so download links stay the same
 rm -f "$image"
 "$work/venv/bin/dmgbuild" -s mac/dmg.py -D app="$app" -D icon="$app/Contents/Resources/Icon.icns" -D background="$work/art/background.png" "Z7 Color Lab" "$image" >/dev/null
 ls -lh "$image"

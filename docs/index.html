@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z7 Color Lab: Nikon Imaging Cloud looks for Z7 photos</title>
+<meta name="description" content="A free Mac app that applies Nikon Imaging Cloud color recipes to Nikon Z7 NEF photos, with instant previews and batch export.">
+<link rel="canonical" href="https://max-bin.github.io/z7-color-lab/">
+<link rel="alternate" hreflang="en" href="https://max-bin.github.io/z7-color-lab/">
+<link rel="alternate" hreflang="zh-Hans" href="https://max-bin.github.io/z7-color-lab/zh/">
+<link rel="alternate" hreflang="x-default" href="https://max-bin.github.io/z7-color-lab/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Z7 Color Lab: Nikon Imaging Cloud looks for Z7 photos">
+<meta property="og:description" content="A free Mac app that applies Nikon Imaging Cloud color recipes to Nikon Z7 NEF photos, with instant previews and batch export.">
+<meta property="og:url" content="https://max-bin.github.io/z7-color-lab/">
+<meta property="og:image" content="https://max-bin.github.io/z7-color-lab/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e8e8e8">
+<link rel="icon" href="images/icon.png">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#install">Skip to installation</a>
+<header>
+  <a class="brand" href="./"><img src="images/icon.png" width="36" height="36" alt="">Z7 Color Lab</a>
+  <nav aria-label="Main"><a href="#install">Install</a><a href="https://github.com/Max-Bin/z7-color-lab">GitHub</a><a href="zh/" hreflang="zh-Hans" lang="zh-Hans">简体中文</a></nav>
+</header>
+<main>
+<section class="open">
+  <h1>Nikon’s new color recipes, on the Z7 you already own</h1>
+  <div class="pitch">
+    <p>Nikon Imaging Cloud recipes don’t load into the original Z7. This free Mac app applies them to your NEF photos instead, using Nikon’s own rendering engine.</p>
+    <a class="get" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg">Download for Mac</a>
+    <p class="fine">For Apple silicon, macOS 13 or later. Have an Intel Mac? <a href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg">Get the Intel version</a>.</p>
+  </div>
+</section>
+<section class="try" aria-label="Try it">
+  <div class="photo" style="--split:50%;--strength:1">
+    <img src="images/looks/original.webp" width="1800" height="1200" alt="A white stone tower and a long barn below a wooded hill, under a cloudy sky">
+    <img class="after" src="images/looks/bleachblue.webp" width="1800" height="1200" alt="">
+    <i class="line"></i>
+    <span class="tag before">Before</span><span class="tag done">After</span>
+    <input class="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="Move the line between before and after">
+  </div>
+  <div class="controls">
+    <p class="chosen" aria-live="polite"><strong>BleachBlue</strong><span>Aparupa</span></p>
+    <label class="ruler"><span class="unseen">Strength</span><input type="range" min="0" max="100" value="100"></label>
+    <output>100</output>
+  </div>
+  <div class="strip" role="group" aria-label="Filters"><button type="button" aria-pressed="false" data-look="airgreen" data-by="Gunji"><img src="images/looks/airgreen-small.webp" width="240" height="160" alt=""><span>AirGreen</span></button><button type="button" aria-pressed="true" data-look="bleachblue" data-by="Aparupa"><img src="images/looks/bleachblue-small.webp" width="240" height="160" alt=""><span>BleachBlue</span></button><button type="button" aria-pressed="false" data-look="boholook" data-by="EmilieH"><img src="images/looks/boholook-small.webp" width="240" height="160" alt=""><span>BohoLook</span></button><button type="button" aria-pressed="false" data-look="bluem" data-by="LUIZCLAS"><img src="images/looks/bluem-small.webp" width="240" height="160" alt=""><span>BlueM</span></button><button type="button" aria-pressed="false" data-look="cinenigred" data-by="Fuji"><img src="images/looks/cinenigred-small.webp" width="240" height="160" alt=""><span>CINENigRed</span></button><button type="button" aria-pressed="false" data-look="honeytale" data-by="MASAYA"><img src="images/looks/honeytale-small.webp" width="240" height="160" alt=""><span>HoneyTale</span></button><button type="button" aria-pressed="false" data-look="cinebias-cc" data-by=""><img src="images/looks/cinebias-cc-small.webp" width="240" height="160" alt=""><span>CineBias-CC</span></button><button type="button" aria-pressed="false" data-look="crysclear" data-by="Eisuke"><img src="images/looks/crysclear-small.webp" width="240" height="160" alt=""><span>CRYSClear</span></button><button type="button" aria-pressed="false" data-look="britfilmbw" data-by="Vincent"><img src="images/looks/britfilmbw-small.webp" width="240" height="160" alt=""><span>BritFilmBW</span></button><button type="button" aria-pressed="false" data-look="at-dusk" data-by="Woo"><img src="images/looks/at-dusk-small.webp" width="240" height="160" alt=""><span>At Dusk</span></button></div>
+  <p class="note">Real renders of one Z 7II photo. Drag across the picture to compare, and drag the pointer to change the strength.</p>
+</section>
+<section class="facts">
+  <h2>Made for getting through a whole shoot</h2>
+  <div class="columns"><div><h3>Click a filter, see it</h3><p>Every filter is drawn on your own photo. Click one and the preview changes at once, then sharpens into an exact render when you pause.</p></div><div><h3>The color Nikon intended</h3><p>Exports always go through the engine inside NX Studio. Compared with exporting by hand, the average difference is ΔE 0.04, far below what an eye can see.</p></div><div><h3>Export the lot and walk away</h3><p>Send hundreds of photos to JPEG or 16-bit TIFF. Pause whenever you like. If the Mac restarts, the export picks up where it stopped.</p></div><div><h3>1,685 filters, ready to use</h3><p>Recipes from Nikon’s creators, independent photographers and film simulations. Search them, keep favorites, or drop in your own NP3 files.</p></div><div><h3>Your originals stay untouched</h3><p>NEF files are only ever read, exports never replace an existing file, and no photo leaves your Mac.</p></div><div><h3>English and 简体中文</h3><p>The app follows your Mac’s language, and you can switch at any time.</p></div></div>
+</section>
+<figure class="window"><img src="images/app-en.webp" width="2200" height="1424" loading="lazy" alt="The Z7 Color Lab window: filters on the left, a photo with a before and after line, and a strength ruler below"></figure>
+<section class="install" id="install">
+  <h2>Install it in three steps</h2>
+  <ol><li><h3>Install NX Studio</h3><p>Z7 Color Lab uses the rendering engine in Nikon’s free app. <a href="https://downloadcenter.nikonimglib.com/">Get NX Studio from Nikon</a>, open it once and sign in. After that you can leave it closed.</p></li><li><h3>Drag Z7 Color Lab to Applications</h3><p>Open the downloaded file and drag the icon onto the folder beside it.</p></li><li><h3>Allow it the first time</h3><p>The app isn’t registered with Apple, so macOS blocks the first launch. Open System Settings, choose Privacy &amp; Security, scroll down and click Open Anyway. You only do this once.</p></li></ol>
+  <div class="downloads"><a class="get" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg">Download for Mac</a><a class="get plain" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg">Download for Intel Mac</a></div>
+</section>
+<section class="know">
+  <h2>Good to know</h2>
+  <ul><li>Tested most with the original Z7 on firmware 3.80. NEF files from other Nikon cameras may work, but haven’t been checked one by one.</li><li>The filters are applied on your Mac. They can’t be loaded into the Z7 itself.</li><li>1,247 of the filters were generated by computer from film data, and their author describes them as untested.</li><li>Nikon doesn’t document this use of NX Studio’s engine, so a future NX Studio update could break it.</li></ul>
+</section>
+</main>
+<footer><p>Free and open source under the MIT license. The filters belong to Nikon and their authors; <a href="https://github.com/Max-Bin/z7-color-lab/blob/main/filters/LICENSES.md">see every source</a>. <a href="https://github.com/Max-Bin/z7-color-lab#readme">Read the documentation</a> or <a href="https://github.com/Max-Bin/z7-color-lab/issues">report a problem</a>.</p><p>Not affiliated with or endorsed by Nikon. Nikon, NX Studio and Picture Control are names of Nikon Corporation. Sample photo from <a href="https://raw.pixls.us/">raw.pixls.us</a>, public domain.</p></footer>
+</body>
+</html>

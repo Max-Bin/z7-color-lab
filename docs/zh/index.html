@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z7 Color Lab：在 Z7 照片上使用尼康云创滤镜</title>
+<meta name="description" content="免费的 Mac 应用，把尼康云创的色彩配方用到尼康 Z7 的 NEF 照片上，即点即看，批量导出。">
+<link rel="canonical" href="https://max-bin.github.io/z7-color-lab/zh/">
+<link rel="alternate" hreflang="en" href="https://max-bin.github.io/z7-color-lab/">
+<link rel="alternate" hreflang="zh-Hans" href="https://max-bin.github.io/z7-color-lab/zh/">
+<link rel="alternate" hreflang="x-default" href="https://max-bin.github.io/z7-color-lab/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Z7 Color Lab：在 Z7 照片上使用尼康云创滤镜">
+<meta property="og:description" content="免费的 Mac 应用，把尼康云创的色彩配方用到尼康 Z7 的 NEF 照片上，即点即看，批量导出。">
+<meta property="og:url" content="https://max-bin.github.io/z7-color-lab/zh/">
+<meta property="og:image" content="https://max-bin.github.io/z7-color-lab/images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#e8e8e8">
+<link rel="icon" href="../images/icon.png">
+<link rel="stylesheet" href="../site.css">
+<script src="../site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#install">跳到安装说明</a>
+<header>
+  <a class="brand" href="./"><img src="../images/icon.png" width="36" height="36" alt="">Z7 Color Lab</a>
+  <nav aria-label="主导航"><a href="#install">安装</a><a href="https://github.com/Max-Bin/z7-color-lab">GitHub</a><a href="../" hreflang="en" lang="en">English</a></nav>
+</header>
+<main>
+<section class="open">
+  <h1>尼康的新色彩，你手上的 Z7 也能用</h1>
+  <div class="pitch">
+    <p>尼康云创的配方装不进初代 Z7。这个免费的 Mac 应用换了个办法：调用尼康自己的渲染引擎，直接把配方用到你的 NEF 照片上。</p>
+    <a class="get" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg">下载 Mac 版</a>
+    <p class="fine">适用于 Apple 芯片，macOS 13 或更高版本。Intel 芯片的 Mac 请<a href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg">下载 Intel 版</a>。</p>
+  </div>
+</section>
+<section class="try" aria-label="试一试">
+  <div class="photo" style="--split:50%;--strength:1">
+    <img src="../images/looks/original.webp" width="1800" height="1200" alt="多云的天空下，树林前的白色石塔和长谷仓">
+    <img class="after" src="../images/looks/bleachblue.webp" width="1800" height="1200" alt="">
+    <i class="line"></i>
+    <span class="tag before">原图</span><span class="tag done">效果</span>
+    <input class="split" type="range" min="0" max="100" step="0.1" value="50" aria-label="移动原图和效果的分界线">
+  </div>
+  <div class="controls">
+    <p class="chosen" aria-live="polite"><strong>BleachBlue</strong><span>Aparupa</span></p>
+    <label class="ruler"><span class="unseen">强度</span><input type="range" min="0" max="100" value="100"></label>
+    <output>100</output>
+  </div>
+  <div class="strip" role="group" aria-label="滤镜"><button type="button" aria-pressed="false" data-look="airgreen" data-by="Gunji"><img src="../images/looks/airgreen-small.webp" width="240" height="160" alt=""><span>AirGreen</span></button><button type="button" aria-pressed="true" data-look="bleachblue" data-by="Aparupa"><img src="../images/looks/bleachblue-small.webp" width="240" height="160" alt=""><span>BleachBlue</span></button><button type="button" aria-pressed="false" data-look="boholook" data-by="EmilieH"><img src="../images/looks/boholook-small.webp" width="240" height="160" alt=""><span>BohoLook</span></button><button type="button" aria-pressed="false" data-look="bluem" data-by="LUIZCLAS"><img src="../images/looks/bluem-small.webp" width="240" height="160" alt=""><span>BlueM</span></button><button type="button" aria-pressed="false" data-look="cinenigred" data-by="Fuji"><img src="../images/looks/cinenigred-small.webp" width="240" height="160" alt=""><span>CINENigRed</span></button><button type="button" aria-pressed="false" data-look="honeytale" data-by="MASAYA"><img src="../images/looks/honeytale-small.webp" width="240" height="160" alt=""><span>HoneyTale</span></button><button type="button" aria-pressed="false" data-look="cinebias-cc" data-by=""><img src="../images/looks/cinebias-cc-small.webp" width="240" height="160" alt=""><span>CineBias-CC</span></button><button type="button" aria-pressed="false" data-look="crysclear" data-by="Eisuke"><img src="../images/looks/crysclear-small.webp" width="240" height="160" alt=""><span>CRYSClear</span></button><button type="button" aria-pressed="false" data-look="britfilmbw" data-by="Vincent"><img src="../images/looks/britfilmbw-small.webp" width="240" height="160" alt=""><span>BritFilmBW</span></button><button type="button" aria-pressed="false" data-look="at-dusk" data-by="Woo"><img src="../images/looks/at-dusk-small.webp" width="240" height="160" alt=""><span>At Dusk</span></button></div>
+  <p class="note">这些都是同一张 Z 7II 照片的真实渲染结果。在照片上左右拖动可以对比，拖动黄色指针可以调强度。</p>
+</section>
+<section class="facts">
+  <h2>一整组照片，轻松调完</h2>
+  <div class="columns"><div><h3>点一下就看到效果</h3><p>每个滤镜都直接画在你自己的照片上。点一下，预览马上变化；停下来，就会换成引擎渲染的准确画面。</p></div><div><h3>颜色和尼康一致</h3><p>导出始终使用 NX Studio 里的引擎。和手动导出相比，平均色差只有 ΔE 0.04，肉眼看不出区别。</p></div><div><h3>批量导出，不用守着</h3><p>几百张照片一次导出为 JPEG 或 16 位 TIFF，随时可以暂停。电脑重启后，会从中断的地方接着导。</p></div><div><h3>1685 个滤镜，打开就能用</h3><p>有尼康云创摄影师和独立创作者的配方，也有各种胶片模拟。可以搜索、收藏，也可以拖入自己的 NP3 文件。</p></div><div><h3>原片绝不改动</h3><p>NEF 文件只读取不写入，导出不会覆盖已有文件，照片也不会离开你的电脑。</p></div><div><h3>简体中文和 English</h3><p>默认跟随系统语言，随时可以切换。</p></div></div>
+</section>
+<figure class="window"><img src="../images/app-zh.webp" width="2200" height="1424" loading="lazy" alt="Z7 Color Lab 的窗口：左边是滤镜，中间是带原图和效果分界线的照片，下面是强度标尺"></figure>
+<section class="install" id="install">
+  <h2>三步装好</h2>
+  <ol><li><h3>安装 NX Studio</h3><p>Z7 Color Lab 使用这款尼康免费软件里的渲染引擎。<a href="https://downloadcenter.nikonimglib.com/">从尼康官网下载 NX Studio</a>，打开并登录一次，之后不用再开着它。</p></li><li><h3>把 Z7 Color Lab 拖进“应用程序”</h3><p>打开下载好的文件，把图标拖到旁边的文件夹上。</p></li><li><h3>第一次打开时允许运行</h3><p>这个应用没有在苹果注册，所以第一次打开会被 macOS 拦下。打开“系统设置”，进入“隐私与安全性”，向下滚动，点“仍要打开”。只需要做一次。</p></li></ol>
+  <div class="downloads"><a class="get" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg">下载 Mac 版</a><a class="get plain" href="https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg">下载 Intel 版</a></div>
+</section>
+<section class="know">
+  <h2>使用前须知</h2>
+  <ul><li>主要用初代 Z7（固件 3.80）的照片测试。其他尼康相机的 NEF 可能也能用，但没有逐一验证。</li><li>滤镜是在电脑上套用的，不能装进 Z7 机身。</li><li>其中 1247 个滤镜是用胶片数据由电脑生成的，作者注明未经实测。</li><li>尼康没有公开说明引擎的这种用法，以后 NX Studio 更新后可能会失效。</li></ul>
+</section>
+</main>
+<footer><p>代码免费开源，使用 MIT 许可证。滤镜的版权属于尼康和各位作者，<a href="https://github.com/Max-Bin/z7-color-lab/blob/main/filters/LICENSES.zh-CN.md">查看全部来源</a>。<a href="https://github.com/Max-Bin/z7-color-lab/blob/main/README.zh-CN.md">阅读说明文档</a>，或<a href="https://github.com/Max-Bin/z7-color-lab/issues">反馈问题</a>。</p><p>本项目与尼康公司无关，也未获其认可。Nikon、NX Studio 和 Picture Control 是尼康公司的名称。示例照片来自 <a href="https://raw.pixls.us/">raw.pixls.us</a>，属于公有领域。</p></footer>
+</body>
+</html>

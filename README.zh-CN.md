@@ -4,7 +4,9 @@
 
 在 Mac 上给 Nikon Z7 的 NEF 照片套**尼康云创（灵活颜色）滤镜**并批量导出，用来替代 Lightroom 的调色部分。
 
-![界面截图](docs/screenshot.jpg)
+**[官网](https://max-bin.github.io/z7-color-lab/zh/)**，**[下载 Mac 版](https://github.com/Max-Bin/z7-color-lab/releases/latest)**
+
+![Z7 Color Lab 正在对比原图和滤镜效果](docs/images/app-zh.webp)
 
 初代 Z7 机身不支持灵活颜色，但尼康工坊（NX Studio）可以在电脑上把它套到 Z7 的 NEF 上。
 这个工具只借用尼康工坊的显影引擎，界面和批量导出是自己的，所以颜色是尼康的，操作不必忍受尼康工坊。
@@ -15,16 +17,26 @@
 - **颜色可信。** 与尼康工坊手动导出相比，平均 ΔE2000 为 0.04。导出始终使用尼康引擎。
 - **强度可调**，拖动时实时变化。
 - **批量导出** JPEG 或 16 位 TIFF，带 sRGB 描述文件和拍摄信息；可暂停、重试，中途崩溃后能接着导，不漏不重。
+- **支持简体中文和英文**，默认跟随系统语言，随时可以切换。
 - **附带 2013 款滤镜**，可搜索、收藏、导入自己的 NP3。其中 1685 款能在电脑上套用，328 款旧格式供机内使用；1247 款由程序按胶片参数生成，未经实测。
 - **照片不上传，NEF 只读，不覆盖已有文件。**
 
 ## 需要
 
-- macOS（在 Apple 芯片的 Mac 上开发和测试）
+- 装有 macOS 13 或更高版本、能运行尼康工坊的 Mac。在 Apple 芯片上开发；Intel 版只在 Rosetta 转译下测试过
 - [尼康工坊 NX Studio](https://downloadcenter.nikonimglib.com/)，安装并登录过一次；开发时使用 1.11.0
-- [uv](https://docs.astral.sh/uv/)（`brew install uv`），它会自动准备合适的 Python
 
 ## 安装
+
+1. 安装尼康工坊，打开并登录一次。
+2. 下载最新版：[Apple 芯片](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg)或 [Intel 芯片](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg)。打开后把 Z7 Color Lab 拖进“应用程序”。
+3. 打开 Z7 Color Lab。它没有经过苹果公证，所以第一次会被 macOS 拦下。打开“系统设置”，进入“隐私与安全性”，向下滚动，点**仍要打开**。只需要做一次。
+
+应用里附带两张 CC0 样片，在开始页面点**试用样片**就能打开。
+
+### 从源代码运行
+
+需要 [uv](https://docs.astral.sh/uv/)（`brew install uv`），它会自动准备合适的 Python。界面会在 Chrome 或 Edge 里打开。
 
 ```sh
 git clone https://github.com/Max-Bin/z7-color-lab.git
@@ -34,9 +46,7 @@ uv pip install -e .
 .venv/bin/python launcher.py
 ```
 
-想双击打开，运行 `scripts/make_app.sh`，会在项目文件夹旁边生成 `Z7 Color Lab.app`。
-
-`samples/` 里有两张 CC0 的测试 NEF，可以直接打开试用。
+想自己打包应用和 DMG，先运行一次 `scripts/build_looks.py`，再运行 `scripts/make_dmg.sh`。需要 Xcode 命令行工具。
 
 ## 快捷键
 
@@ -45,6 +55,7 @@ uv pip install -e .
 | ← → | 上一张、下一张照片 |
 | ↑ ↓ | 上一款、下一款滤镜 |
 | 空格（按住） | 看原图 |
+| ⌘A | 全选照片 |
 | F | 收藏当前滤镜 |
 | Shift + 勾选 | 连续选中多张照片 |
 
@@ -65,6 +76,8 @@ uv pip install -e .
 | `develop.py`、`export_queue.py` | 成片和批量导出 |
 | `library.py` | 滤镜库 |
 | `studio.py`、`studio_web/` | 本地界面，只在本机可访问 |
+| `studio_web/languages/` | 各语言的译文；复制 `zh.json` 即可添加新语言 |
+| `mac/` | 原生 Mac 窗口、图标和 DMG |
 
 运行测试：`.venv/bin/python -m unittest discover -s tests`
 
