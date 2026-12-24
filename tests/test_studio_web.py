@@ -1,0 +1,104 @@
+import http.client
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+from test_core import synthetic_flexible_np3
+from test_studio import FakeEngine
+from z7colorlab.studio import Studio, claim, clear_leftovers, make_server
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        (self.dir / "lib" / "1-官方").mkdir(parents=True)
+        (self.dir / "lib" / "1-官方" / "Soft.NP3").write_bytes(synthetic_flexible_np3())
+        (self.dir / "照片" / "子").mkdir(parents=True)
+        for name in ("a.NEF", "子/b.nef", "c.jpg", "._a.NEF"):
+            (self.dir / "照片" / name).write_bytes(b"raw")
+        self.studio = Studio(self.dir / "lib", self.dir / "support", self.dir / "cache", FakeEngine(), chooser=lambda _: None)
+        self.addCleanup(self.studio.queue.close)
+        self.server = make_server(self.studio)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.port = self.server.server_address[1]
+
+    def ask(self, path, body=None, headers=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        data = body if isinstance(body, (bytes, type(None))) else json.dumps(body)
+        connection.request("GET" if body is None else "POST", path, data, headers or {})
+        response = connection.getresponse()
+        content = response.read()
+        connection.close()
+        return response.status, json.loads(content) if "json" in response.headers["Content-Type"] else content
+
+    def test_open_preview_and_export(self):
+        status, listing = self.ask("/api/folder", {"path": str(self.dir / "照片")})
+        self.assertEqual([p["name"] for p in listing["photos"]], ["a.NEF", "b.nef"])
+        photo = listing["photos"][0]["id"]
+        [recipe] = self.ask("/api/state")[1]["filters"]
+        url = self.ask("/api/preview", {"photo": photo, "filter": recipe["id"]})[1]["url"]
+        self.assertEqual(self.ask(url)[1][:2], b"\xff\xd8")
+        for _ in range(200):
+            ready = self.ask("/api/focus", {"photo": photo, "filters": [recipe["id"]]})[1]["ready"]
+            if ready:
+                break
+            time.sleep(0.02)
+        self.assertIn(recipe["id"], ready)
+        self.assertEqual(self.ask(f"/tile/{photo}/{recipe['id']}")[1][:2], b"\xff\xd8")
+        order = {"photos": [photo], "filter": recipe["id"], "strength": 1, "format": "jpeg", "quality": 95, "folder": str(self.dir / "out")}
+        self.assertEqual(self.ask("/api/export", order)[0], 200)
+        self.studio.queue.close()
+        self.assertEqual([p.name for p in (self.dir / "out").iterdir()], ["a_Soft.jpg"])
+
+    def test_import(self):
+        status, item = self.ask("/api/import", synthetic_flexible_np3(), {"X-File-Name": "%E6%96%B0.NP3"})
+        self.assertEqual((status, item["name"], item["category"]), (200, "新", "0-我导入的"))
+        self.assertEqual(self.ask("/api/import", b"junk", {"X-File-Name": "x.NP3"})[0], 400)
+
+    def test_other_sites_and_paths_are_refused(self):
+        self.assertEqual(self.ask("/api/state", headers={"Host": "evil.example"})[0], 403)
+        self.assertEqual(self.ask("/api/queue", {"action": "pause"}, {"Origin": "https://evil.example"})[0], 403)
+        for path in ("/image/..%2f..%2fsupport%2fsettings.json", "/../studio.py", "/thumb/nope", "/image/x.jpg"):
+            self.assertIn(self.ask(path)[0], (400, 404))
+
+    def test_last_folder_is_remembered(self):
+        self.ask("/api/folder", {"path": str(self.dir / "照片")})
+        again = Studio(self.dir / "lib", self.dir / "support", self.dir / "cache", FakeEngine())
+        self.addCleanup(again.queue.close)
+        self.assertEqual(len(again.photos), 2)
+
+    def test_favorites_are_remembered(self):
+        [recipe] = self.ask("/api/state")[1]["filters"]
+        for on, expected in ((True, [recipe["id"]]), (True, [recipe["id"]]), (False, [])):
+            self.ask("/api/favorite", {"filter": recipe["id"], "on": on})
+            self.assertEqual(self.ask("/api/state")[1]["favorites"], expected)
+
+    def test_second_copy_finds_the_first(self):
+        lock, _ = claim(self.dir)
+        lock.write("http://127.0.0.1:1/")
+        lock.flush()
+        self.assertEqual(claim(self.dir), (None, "http://127.0.0.1:1/"))
+        lock.close()
+        again, _ = claim(self.dir)
+        self.assertIsNotNone(again)
+        again.close()
+
+    def test_only_our_old_working_folders_are_removed(self):
+        for name in ("z7colorlab-old", "z7colorlab-new", "other"):
+            (self.dir / name).mkdir()
+        for name in ("z7colorlab-old", "other"):
+            os.utime(self.dir / name, (1, 1))
+        clear_leftovers(self.dir)
+        self.assertEqual([(self.dir / n).exists() for n in ("z7colorlab-old", "z7colorlab-new", "other")], [False, True, True])
+
+
+if __name__ == "__main__":
+    unittest.main()

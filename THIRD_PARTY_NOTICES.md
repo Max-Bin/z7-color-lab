@@ -1,0 +1,24 @@
+# Third-party notices
+
+This project uses these Python packages under their respective licenses:
+
+- NumPy
+- Pillow
+- rawpy / LibRaw
+- tifffile
+
+Nikon, Nikon Z5, Nikon Z7, Nikon Imaging Cloud, Picture Control, NX Studio and NEF are
+trademarks or product names of Nikon Corporation. This project is independent,
+unofficial software and is not endorsed by Nikon.
+
+Filters in `filters/` belong to Nikon and their authors, not to this project:
+see `filters/LICENSES.md`. Photos in `samples/` are CC0: see `samples/README.md`.
+
+## Source code this project is built on
+
+- Z5 Color Lab 0.5.0 (commit 9791df3), MIT, Copyright (c) 2026 Z5 Color Lab
+  contributors. https://github.com/FrogINcharge/Z5-Color-Lab — see `LICENSE`.
+- nikon-picture-control-matcher (commit 59ba710), MIT, Copyright (c) 2026 Gerry
+  Needham. https://github.com/gerard662/nikon-picture-control-matcher — the
+  sidecar and job-file layout in `nikon_engine.py`. License text:
+  `licenses/nikon-picture-control-matcher.txt`.

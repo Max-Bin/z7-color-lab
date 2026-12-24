@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z7 Color Lab</title>
+<link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+<aside id="library" aria-label="滤镜">
+  <div class="find">
+    <input id="search" type="search" placeholder="搜索滤镜" aria-label="搜索滤镜">
+    <select id="category" aria-label="滤镜分类"></select>
+  </div>
+  <div id="tiles" role="listbox" aria-label="滤镜列表" tabindex="0"><div id="room"></div></div>
+  <div class="foot"><span id="count"></span><label class="link">导入 NP3<input id="import" type="file" accept=".np3,.NP3" multiple hidden></label></div>
+</aside>
+
+<main>
+  <header>
+    <button id="folder" class="quiet" title="换一个照片文件夹"></button>
+    <div id="views" role="radiogroup" aria-label="查看方式">
+      <button role="radio" data-view="before">原图</button><button role="radio" data-view="split">对比</button><button role="radio" data-view="after">效果</button>
+    </div>
+    <div class="end">
+      <button id="progress" class="quiet" hidden></button>
+      <button id="openExport" class="go">导出</button>
+    </div>
+  </header>
+
+  <section id="stage">
+    <div id="photo" hidden>
+      <img id="base" alt="原图"><div id="over"><img id="effect" alt="滤镜效果"></div>
+      <div id="divider" role="slider" tabindex="0" aria-label="对比分界线" aria-valuemin="0" aria-valuemax="100"></div>
+    </div>
+    <form id="welcome" hidden>
+      <h1>打开一个 NEF 文件夹</h1>
+      <p>原片只读取，不会被改动，也不会上传。</p>
+      <button type="button" id="pickPhotos" class="go">选择文件夹</button>
+      <label>或者粘贴路径<input id="path" type="text" placeholder="/Users/…/照片" spellcheck="false"></label>
+    </form>
+  </section>
+
+  <div id="dial">
+    <div id="current"><strong id="filterName"></strong><span id="filterFrom"></span></div>
+    <div id="ruler"><input id="strength" type="range" min="0" max="100" value="100" aria-label="滤镜强度"><div id="ticks" aria-hidden="true"></div></div>
+    <div id="readout"><output id="amount" for="strength">100</output><button id="star" class="quiet" aria-pressed="false" title="收藏这款滤镜（F）">收藏</button><span id="working" role="status"></span></div>
+  </div>
+
+  <div id="strip" aria-label="照片"></div>
+</main>
+
+<dialog id="sheet">
+  <form id="exportForm">
+    <h2 id="exportTitle"></h2>
+    <p id="exportWhat"></p>
+    <fieldset><legend>格式</legend>
+      <label><input type="radio" name="format" value="jpeg" checked>JPEG</label>
+      <label><input type="radio" name="format" value="tiff">16 位 TIFF</label>
+    </fieldset>
+    <label id="qualityRow">画质<select id="quality"><option value="98">最高</option><option value="95" selected>高（推荐）</option><option value="85">适合分享</option></select></label>
+    <label>尺寸<select id="edge"><option value="">原尺寸</option><option value="4096">长边 4096</option><option value="2048">长边 2048</option></select></label>
+    <label>存到<span class="where"><input id="target" type="text" required spellcheck="false" placeholder="选择或粘贴文件夹路径"><button type="button" id="pickTarget">选择</button></span></label>
+    <p id="exportNote"></p>
+    <p id="exportError" role="alert"></p>
+    <div class="buttons"><button type="button" id="closeSheet" class="quiet">取消</button><button class="go" id="start"></button></div>
+  </form>
+</dialog>
+
+<dialog id="queue">
+  <h2 id="queueTitle"></h2>
+  <progress id="bar" max="1" value="0"></progress>
+  <p id="queueNote"></p>
+  <ul id="failures"></ul>
+  <div class="buttons">
+    <button data-action="cancel" class="quiet">取消剩余</button><button data-action="retry">重试失败的</button>
+    <button data-action="pause">暂停</button><button data-action="resume" class="go">继续</button>
+    <button id="reveal">打开文件夹</button><button id="closeQueue">关闭</button>
+  </div>
+</dialog>
+<div id="toast" role="alert"></div>
+<script src="/studio.js"></script>
+</body>
+</html>
