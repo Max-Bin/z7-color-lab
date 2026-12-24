@@ -67,7 +67,7 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 - Only photos from the original Z7 (firmware 3.80) have been tested systematically.
 - Instant previews are approximate: about ΔE2000 0.6 to 1.6 on average on four photos that were not used to build the tables, and around 3 for photos with very different in-camera settings. Exact previews and exports are not affected.
 - A filter made from liked pictures is similar in style, not identical, because the originals are unknown. In 40 blind tests with hidden filters the average difference on other photos fell from ΔE2000 9.3 to 5.4 with four pictures and to 4.7 with ten; one picture is only a rough hint.
-- A filter made from your edited photos cannot repeat masks, retouching or anything else that a Picture Control lacks. In four tests with simulated edits the difference on photos that were not used fell from ΔE2000 4–9 to 0.6–2.9.
+- A filter made from your edited photos cannot repeat masks, retouching or anything else that a Picture Control lacks. Measured on real Lightroom pictures that were not used for the match: Lightroom's default Adobe Color fell from ΔE2000 8–10 to about 1.3 (3.7 on a night shot), and a heavy edit with Dehaze and Clarity from about 19 to 3–4, with two of five photos near 9, because those two tools change with the content of each photo.
 - A full-size export takes about 3 to 6 seconds per photo, depending on how busy the computer is.
 
 ## Code
