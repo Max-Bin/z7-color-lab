@@ -87,7 +87,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.backgroundColor = NSColor(white: 0.2, alpha: 1)
-        window.minSize = NSSize(width: 860, height: 600)
+        window.minSize = NSSize(width: 1040, height: 640)
         window.collectionBehavior.insert(.fullScreenPrimary)
         window.delegate = self
         window.isReleasedWhenClosed = false

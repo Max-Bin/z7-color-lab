@@ -151,6 +151,13 @@ progress::-moz-progress-bar{background:var(--mark)}
 @keyframes fade{from{opacity:0}}
 @keyframes arrive{from{opacity:0;transform:translateY(8px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation-duration:.01s!important;transition:none!important}.tile .wait{animation:none}}
+@media (max-width:1240px){
+  body{grid-template-columns:272px minmax(0,1fr)}
+  header{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+  header .choice button{padding:0 12px}
+  #dial{grid-template-columns:minmax(120px,1fr) minmax(220px,340px) auto}#working{width:16px;gap:20px;overflow:hidden}
+  .end{gap:0}.end .quiet{padding:0 10px}.end .go{margin-left:6px;padding:0 14px}
+}
 @media(max-width:1000px){
   #dial{grid-template-columns:minmax(0,1fr) auto;gap:0 12px}#ruler{grid-column:1/-1;grid-row:2;margin:0 10px}
   #amount{font-size:22px;min-width:44px;text-align:right}
