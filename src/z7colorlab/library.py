@@ -6,12 +6,13 @@ import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from .models import FlexibleProfile
 from .nikon_engine import unique_path
 from .picture_control import PictureControlError, parse_picture_control
 
-IMPORTED = "0-我导入的"
+IMPORTED = "0-我导入的"  # the page shows folder names in the user's language
 _SUFFIXES = {".np3", ".ncp", ".np2"}
 
 
@@ -36,28 +37,27 @@ def _is_flexible(data: bytes) -> bool:
 
 
 class FilterLibrary:
-    def __init__(self, root: Path):
-        self.root = Path(root)
+    def __init__(self, root: Path, own: Optional[Path] = None):
+        """``own`` keeps what the user imports, outside the library that comes with the app."""
+        self.root, self.own = Path(root), Path(own or root)
         self._lock = threading.Lock()
         self._filters: dict[str, Filter] = {}
         self.refresh()
 
     def _describe(self, path: Path) -> Filter:
-        parts = path.relative_to(self.root).parts
+        parts = path.relative_to(self.own if path.is_relative_to(self.own) else self.root).parts
         return Filter(
             hashlib.sha1("/".join(parts).encode()).hexdigest()[:12],
             path.stem,
-            parts[0] if len(parts) > 1 else "其他",
+            parts[0] if len(parts) > 1 else "Other",
             " / ".join(parts[1:-1]),
             path,
             _is_flexible(path.read_bytes()),
         )
 
     def refresh(self) -> None:
-        paths = []
-        if self.root.is_dir():
-            paths = sorted(p for p in self.root.rglob("*") if p.suffix.lower() in _SUFFIXES and p.is_file())
-        filters = {item.id: item for item in map(self._describe, paths)}
+        paths = {p for root in (self.root, self.own) for p in root.rglob("*") if p.suffix.lower() in _SUFFIXES and p.is_file()}
+        filters = {item.id: item for item in map(self._describe, sorted(paths))}
         with self._lock:
             self._filters = filters
 
@@ -73,7 +73,7 @@ class FilterLibrary:
     def get(self, filter_id: str) -> Filter:
         with self._lock:
             if filter_id not in self._filters:
-                raise ValueError("滤镜库里没有这款滤镜")
+                raise ValueError("This filter is no longer in the library")
             return self._filters[filter_id]
 
     def read(self, filter_id: str) -> bytes:
@@ -82,9 +82,9 @@ class FilterLibrary:
     def add(self, filename: str, data: bytes) -> Filter:
         """Copy a file into the library, never replacing another one."""
         if not _is_flexible(data):
-            raise ValueError("这个文件不是云创/灵活颜色 NP3，电脑上无法套用")
-        stem = re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", Path(filename).stem).strip(". ")[:80] or "未命名"
-        folder = self.root / IMPORTED
+            raise ValueError("This is not a Flexible Color NP3 file, so it cannot be used on the computer")
+        stem = re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", Path(filename).stem).strip(". ")[:80] or "Untitled"
+        folder = self.own / IMPORTED
         folder.mkdir(parents=True, exist_ok=True)
         path = unique_path(folder / f"{stem}.NP3")
         with path.open("xb") as stream:

@@ -81,6 +81,21 @@ class LookTests(unittest.TestCase):
             result = np.asarray(tables.apply(Image.fromarray(photo), np3), float)
             self.assertLess(np.abs(result - look(photo / 255) * 255).max(), 3)
 
+    def test_shipped_tables_are_used_until_better_ones_exist(self):
+        with tempfile.TemporaryDirectory() as folder:
+            starter, own = Path(folder, "starter"), Path(folder, "own")
+            starter.mkdir()
+            recipe, image = synthetic_flexible_np3(), Image.new("RGB", (4, 4), (100, 100, 100))
+            tables = looks.LookTables(own, None, None, starter)
+            self.assertFalse(tables.available(recipe))
+            name = tables._path(recipe).name
+            np.save(starter / name, np.full((looks.SIZE**3, 3), 0.1, np.float16))
+            self.assertEqual((tables.available(recipe), tables.has(recipe)), (True, False))
+            self.assertAlmostEqual(tables.apply(image, recipe).getpixel((0, 0))[0], 125, delta=2)
+            np.save(own / name, np.full((looks.SIZE**3, 3), 0.2, np.float16))
+            self.assertTrue(tables.has(recipe))
+            self.assertAlmostEqual(tables.apply(image, recipe).getpixel((0, 0))[0], 151, delta=2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -77,6 +77,16 @@ class WebTests(unittest.TestCase):
         for path in ("/image/..%2f..%2fsupport%2fsettings.json", "/../studio.py", "/thumb/nope", "/image/x.jpg"):
             self.assertIn(self.ask(path)[0], (400, 404))
 
+    def test_language(self):
+        self.studio.system_language = "zh"
+        self.assertIn(b'lang="zh"', self.ask("/")[1])
+        self.assertEqual(self.ask("/api/language", {"language": "en"})[1]["current"], "en")
+        self.assertIn(b'lang="en"', self.ask("/")[1])
+        self.assertEqual(self.ask("/api/language", {"language": "xx"})[0], 400)
+        self.assertEqual(self.ask("/api/language", {"language": ""})[1]["current"], "zh")
+        self.assertEqual(self.ask("/languages/zh.json")[1]["Resume"], "继续")
+        self.assertEqual(self.ask("/languages/..%2f..%2fstudio.json")[0], 404)
+
     def test_the_key_is_required(self):
         for cookie in ("", "x=1", "z7colorlab=wrong"):
             self.assertEqual(self.ask("/api/state", headers={"Cookie": cookie})[0], 403)

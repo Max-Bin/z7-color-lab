@@ -40,9 +40,9 @@ class ExportOptions:
 def check_folder(folder: Path) -> Path:
     folder = Path(folder).expanduser()
     if not folder.is_absolute():
-        raise ValueError("请填写完整的文件夹路径")
+        raise ValueError("Enter the full path of a folder")
     if any(part.lower().endswith((".lrlibrary", ".lrdata", ".photoslibrary")) for part in folder.resolve().parts):
-        raise ValueError("不能导出到 Lightroom 或照片图库里面")
+        raise ValueError("You cannot export into a Lightroom or Photos library")
     return folder
 
 
@@ -67,7 +67,7 @@ class ExportQueue:
         # Writing files again straight after a restart would surprise people.
         self.paused = bool(waiting)
         if waiting:
-            self.notice = f"上次还有 {waiting} 张没导出，点“继续”接着做"
+            self.notice = f"Not exported last time: {waiting}. Click Resume to continue"
 
     @contextmanager
     def _db(self) -> Iterator[sqlite3.Connection]:
@@ -90,11 +90,11 @@ class ExportQueue:
 
     def add(self, photos: list[Path], filter_name: str, np3: Optional[bytes], options: ExportOptions) -> int:
         if not photos:
-            raise ValueError("请先勾选照片")
+            raise ValueError("Select some photos first")
         if options.format not in FORMATS:
-            raise ValueError("只支持 JPEG 和 TIFF")
+            raise ValueError("Only JPEG and TIFF are supported")
         if not 0 <= options.strength <= 1 or not 1 <= options.quality <= 100:
-            raise ValueError("强度或画质超出范围")
+            raise ValueError("Strength or quality is out of range")
         folder = check_folder(options.folder)
         folder.mkdir(parents=True, exist_ok=True)
         with self._wake, self._db() as db:
@@ -175,10 +175,10 @@ class ExportQueue:
         try:
             free = shutil.disk_usage(folder).free
         except OSError:
-            self.pause("找不到导出文件夹，已暂停。请重新连接磁盘后点“继续”")
+            self.pause("Paused because the export folder cannot be found. Reconnect the disk, then click Resume")
             return False
         if free < MIN_FREE_BYTES + 1024**3:
-            self.pause("磁盘空间不足 3 GB，已暂停。清出空间后点“继续”")
+            self.pause("Paused because less than 3 GB of disk space is left. Free some space, then click Resume")
             return False
         return True
 
@@ -201,7 +201,7 @@ class ExportQueue:
                 save_tiff(temporary, pixels, photo_exif(source))
             else:
                 save_jpeg(temporary, pixels, photo_exif(source), row["quality"])
-            label = _safe(row["filter_name"]) or "原样"
+            label = _safe(row["filter_name"]) or "Original"
             if row["np3"] is not None and row["strength"] < 1:
                 label += f"_{round(row['strength'] * 100)}"
             self._publish(row["item"], temporary, folder / f"{source.stem}_{label}{FORMATS[row['format']]}")

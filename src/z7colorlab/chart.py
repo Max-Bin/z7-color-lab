@@ -38,7 +38,7 @@ def _entries(data: bytes, offset: int, base: int = 0) -> dict[int, tuple[int, in
 def _raw_strip(data: bytes) -> tuple[int, int, int, int]:
     """width, height, position and length of the full-size RAW strip"""
     if data[:4] != b"II*\0":
-        raise ChartError("不是小端 NEF")
+        raise ChartError("not a little-endian NEF")
     main = _entries(data, struct.unpack_from("<I", data, 4)[0])
     _, count, offset, at = main[330]
     for position in struct.unpack_from(f"<{count}I", data, offset if count > 1 else at):
@@ -48,9 +48,9 @@ def _raw_strip(data: bytes) -> tuple[int, int, int, int]:
             notes = _entries(data, maker + struct.unpack_from("<I", data, maker + 4)[0])
             table = maker + notes[0x96][2]
             if data[table] != 0x46 or struct.unpack_from("<4H", data, table + 2) != (2048,) * 4:
-                raise ChartError("需要一张 14 位无损压缩的 Z7 NEF")
+                raise ChartError("a 14-bit lossless compressed Z7 NEF is needed")
             return 8288, sub[257][2], sub[273][2], sub[279][2]
-    raise ChartError("需要一张全尺寸的 Z7 NEF")
+    raise ChartError("a full-size Z7 NEF is needed")
 
 
 def encode_raw(mosaic: np.ndarray) -> bytes:
@@ -118,7 +118,7 @@ def build_chart(donor: Path, output: Path, white_balance: tuple[float, float]) -
     mosaic[1::2, 1::2] = full[1::2, 1::2, 2]
     strip = encode_raw(mosaic)
     if len(strip) > room:
-        raise ChartError("色卡数据放不进原来的位置")
+        raise ChartError("the chart does not fit in place of the photo")
     data[position : position + room] = strip.ljust(room, b"\0")
     Path(output).write_bytes(data)
     return rows, columns

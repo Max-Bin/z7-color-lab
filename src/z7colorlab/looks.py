@@ -102,12 +102,14 @@ def _flat_spots(image: np.ndarray) -> np.ndarray:
 
 
 class LookTables:
-    def __init__(self, folder: Path, engine: NikonEngine, slots: EngineSlots):
+    def __init__(self, folder: Path, engine: NikonEngine, slots: EngineSlots, starter: Optional[Path] = None):
+        """``starter`` holds tables that ship with the app, used until better ones are measured."""
+        self.starter = starter
         self.folder, self.engine, self.slots = Path(folder), engine, slots
         self.folder.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._fit: Optional[tuple] = None
-        self._memory: dict[str, ImageFilter.Color3DLUT] = {}
+        self._memory: dict[Path, ImageFilter.Color3DLUT] = {}
 
     @property
     def chart(self) -> Path:
@@ -150,11 +152,21 @@ class LookTables:
     def has(self, np3: bytes) -> bool:
         return self._path(np3).is_file()
 
+    def _best(self, np3: bytes) -> Optional[Path]:
+        own = self._path(np3)
+        if own.is_file():
+            return own
+        shipped = self.starter / own.name if self.starter else None
+        return shipped if shipped and shipped.is_file() else None
+
+    def available(self, np3: bytes) -> bool:
+        return self._best(np3) is not None
+
     def build(self, np3: bytes, priority: int = BACKGROUND) -> None:
         if self.has(np3):
             return
         if not self._fit:
-            raise EngineError("色卡还没有准备好")
+            raise EngineError("The color chart is not ready")
         spots, colors, entries, weights, solver = self._fit
         effect = self._render(without_detail(np3), priority)[1:-1, 1:-1].reshape(-1, 3)[spots]
         change = effect - colors
@@ -167,10 +179,10 @@ class LookTables:
         temporary.replace(path)
 
     def apply(self, neutral: Image.Image, np3: bytes) -> Image.Image:
-        key = self._path(np3).stem
+        key = self._best(np3)
         lut = self._memory.get(key)
         if lut is None:
-            change = np.load(self._path(np3)).astype(np.float32).reshape(SIZE, SIZE, SIZE, 3)
+            change = np.load(key).astype(np.float32).reshape(SIZE, SIZE, SIZE, 3)
             axis = np.linspace(0, 1, SIZE, dtype=np.float32)
             total = change + np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), -1)
             # Pillow wants red to change fastest.

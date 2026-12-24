@@ -15,6 +15,7 @@ import signal
 import socket
 import socketserver
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -35,35 +36,63 @@ from .webapp import _open_app
 
 SUPPORT = Path.home() / "Library" / "Application Support" / "Z7ColorLab"
 CACHE = Path.home() / "Library" / "Caches" / "Z7ColorLab"
-PROJECT = Path(__file__).resolve().parents[2]
+PROJECT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))  # inside the packaged app, its data folder
 SAMPLE = PROJECT / "samples" / "Z7-colorchecker.NEF"  # CC0; used for the colour chart if no other photo suits
+EXAMPLE = "example"  # stands for the example photo that shows filters before any folder is open
 WEB = Path(__file__).with_name("studio_web")
 PREVIEW_EDGE, TILE_EDGE, MAX_PHOTOS = 2000, 320, 5000
 SOON, IDLE = 2, 9  # between interactive work and exports; after everything else
 UNTESTED = "5-"  # over a thousand generated filters, only measured when looked at
 MAX_BODY = 4 * 1024**2
-TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".jpg": "image/jpeg"}
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg"}
+
+
+class _SameText(dict):
+    def __missing__(self, text):
+        return text
+
+
+def _languages() -> dict[str, dict[str, str]]:
+    """English is written in the code; every other language is one file in studio_web/languages."""
+    found = {"en": _SameText({"language name": "English"})}
+    for path in sorted((WEB / "languages").glob("*.json")):
+        found[path.stem] = _SameText(json.loads(path.read_text("utf-8")))
+    return found
+
+
+LANGUAGES = _languages()
+
+
+def system_language() -> str:
+    """The first language in the user's macOS settings that the app speaks."""
+    try:
+        listed = subprocess.run(["/usr/bin/defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True, timeout=5, close_fds=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        listed = ""
+    codes = (item.strip(' ",\n').split("-")[0] for item in listed.strip("()\n ").split(","))
+    return next((code for code in codes if code in LANGUAGES), "en")
 
 
 def choose_folder(prompt: str) -> Optional[Path]:
     script = f'activate\nPOSIX path of (choose folder with prompt "{prompt}")'
-    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, close_fds=False)
     return Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
 
 
 class Studio:
-    def __init__(self, library: Path, support: Path = SUPPORT, cache: Path = CACHE, engine: Optional[NikonEngine] = None, chooser=choose_folder):
+    def __init__(self, library: Path, support: Path = SUPPORT, cache: Path = CACHE, engine: Optional[NikonEngine] = None, chooser=choose_folder, starter: Optional[Path] = None):
         self.support, self.chooser = support, chooser
         support.mkdir(parents=True, exist_ok=True)
         self.engine = engine or NikonEngine()
         slots = EngineSlots()
-        self.library = FilterLibrary(library)
+        self.example = starter / "example.jpg" if starter and (starter / "example.jpg").is_file() else None
+        self.library = FilterLibrary(library, support / "filters")
         self.previews = PreviewCache(cache, self.engine, slots)
         self.queue = ExportQueue(support / "exports.sqlite3", self.engine, slots)
         self.lock = threading.Lock()
         self.photos: dict[str, Path] = {}
         self.folder: Optional[Path] = None
-        self.looks = LookTables(support / "looks", self.engine, slots)
+        self.looks = LookTables(support / "looks", self.engine, slots, starter)
         self.looks_ready: Optional[bool] = None  # None until tried; False if no photo suits the chart
         self._wake = threading.Condition()
         self._photo: Optional[Path] = None
@@ -77,6 +106,7 @@ class Studio:
         for _ in range(2):
             threading.Thread(target=self._prepare_ahead, daemon=True).start()
         self.settings = self._load_settings()
+        self.system_language = system_language()
         if self.settings.get("folder"):
             try:
                 self.open_folder(Path(self.settings["folder"]))
@@ -97,10 +127,27 @@ class Studio:
             temporary.write_text(json.dumps(self.settings, ensure_ascii=False), "utf-8")
             temporary.replace(self.support / "settings.json")
 
+    def language(self) -> str:
+        chosen = self.settings.get("language")
+        return chosen if chosen in LANGUAGES else self.system_language
+
+    def choose_language(self, choice: str) -> dict:
+        if choice and choice not in LANGUAGES:
+            raise ValueError("Unknown language")
+        self._remember(language=choice)
+        return self.languages()
+
+    def languages(self) -> dict:
+        return {
+            "current": self.language(),
+            "chosen": self.settings.get("language", ""),
+            "all": {code: text["language name"] for code, text in LANGUAGES.items()},
+        }
+
     def open_folder(self, folder: Path) -> dict:
         folder = Path(folder).expanduser()
         if not folder.is_dir():
-            raise ValueError("找不到这个文件夹")
+            raise ValueError("This folder cannot be found")
         found = []
         for root, folders, files in os.walk(folder):
             folders[:] = sorted(name for name in folders if not name.startswith("."))
@@ -108,7 +155,7 @@ class Studio:
             if len(found) >= MAX_PHOTOS:
                 break
         if not found:
-            raise ValueError("这个文件夹里没有 NEF 照片")
+            raise ValueError("There are no NEF photos in this folder")
         with self.lock:
             self.folder = folder
             self.photos = {hashlib.sha1(str(path).encode()).hexdigest()[:12]: path for path in found[:MAX_PHOTOS]}
@@ -122,7 +169,7 @@ class Studio:
     def photo(self, photo_id: str) -> Path:
         with self.lock:
             if photo_id not in self.photos:
-                raise ValueError("照片列表已更新，请重新选择照片")
+                raise ValueError("The photo list has changed. Choose the photo again")
             return self.photos[photo_id]
 
     def _recipe(self, filter_id: Optional[str]) -> Optional[bytes]:
@@ -137,6 +184,8 @@ class Studio:
             "favorites": self.settings.get("favorites", []),
             "export": self.settings.get("export", {}),
             "queue": self.queue.status(),
+            "languages": self.languages(),
+            "example": self.example is not None,
         }
 
     def preview(self, body: dict) -> dict:
@@ -146,8 +195,10 @@ class Studio:
 
     def focus(self, body: dict) -> dict:
         """What the user is looking at, so that comes first. Reports what can be shown at once."""
-        photo = self.photo(body["photo"])
         visible = [str(item) for item in body["filters"][:80]]
+        if body["photo"] == EXAMPLE:
+            return {"ready": [i for i in visible if self.example and self.looks.available(self._recipe(i))]}
+        photo = self.photo(body["photo"])
         with self.lock:
             paths = list(self.photos.values())
         at = paths.index(photo)
@@ -157,20 +208,24 @@ class Studio:
             self._wake.notify_all()
         if self.looks_ready is False:
             ready = [i for i in visible if self.previews.cached(photo, self._recipe(i), TILE_EDGE)]
-        elif self.looks_ready and self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE):
-            ready = [i for i in visible if self.looks.has(self._recipe(i))]
+        elif self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE):
+            ready = [i for i in visible if self.looks.available(self._recipe(i))]
         else:
             ready = []
         return {"ready": ready}
 
     def look(self, photo_id: str, filter_id: str, edge: int) -> bytes:
         """An instant rendering from the filter's colour table."""
-        photo, recipe = self.photo(photo_id), self._recipe(filter_id)
-        if self.looks_ready is False:
-            return self.previews.image(photo, recipe, edge).read_bytes()
-        source = self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE)
-        if not source or not self.looks.has(recipe):
-            raise ValueError("还没有准备好")
+        recipe = self._recipe(filter_id)
+        if photo_id == EXAMPLE:
+            source = self.example
+        else:
+            photo = self.photo(photo_id)
+            if self.looks_ready is False:
+                return self.previews.image(photo, recipe, edge).read_bytes()
+            source = self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE)
+        if not source or not self.looks.available(recipe):
+            raise ValueError("This preview is not ready yet")
         image = self._small.get(source) if edge == TILE_EDGE else None
         if image is None:
             with Image.open(source) as opened:
@@ -191,6 +246,8 @@ class Studio:
             if photo is None:
                 return
             if self.looks_ready is None:
+                if not self.previews.cached(photo, NEUTRAL, PREVIEW_EDGE):
+                    yield photo, lambda: self.previews.image(photo, NEUTRAL, PREVIEW_EDGE, SOON)
                 yield "chart", self._prepare_looks
                 return
             if self.looks_ready is False:
@@ -216,7 +273,9 @@ class Studio:
             for item in items:
                 recipe = self._recipe(item)
                 if not self.looks.has(recipe):
-                    yield item, lambda recipe=recipe: self.looks.build(recipe, priority)
+                    # Refining a table that came with the app can wait until exports are done.
+                    when = IDLE if self.looks.available(recipe) else priority
+                    yield item, lambda recipe=recipe, when=when: self.looks.build(recipe, when)
 
         return next(((key, work) for key, work in candidates() if key not in self._working and key not in self._failed), None)
 
@@ -259,7 +318,7 @@ class Studio:
         photos = [self.photo(photo_id) for photo_id in body["photos"]]
         folder = check_folder(Path(str(body.get("folder") or "")))
         filter_id = body.get("filter")
-        name = self.library.get(filter_id).name if filter_id else "原样"
+        name = self.library.get(filter_id).name if filter_id else LANGUAGES[self.language()]["Original"]
         options = ExportOptions(
             folder, str(body["format"]), int(body["quality"]), int(body["edge"]) if body.get("edge") else None, float(body["strength"])
         )
@@ -276,12 +335,12 @@ class Studio:
     def control(self, action: str) -> dict:
         actions = {"pause": self.queue.pause, "resume": self.queue.resume, "cancel": self.queue.cancel, "retry": self.queue.retry}
         if action not in actions:
-            raise ValueError("未知操作")
+            raise ValueError("Unknown action")
         actions[action]()
         return self.queue.status()
 
     def pick(self, kind: str) -> dict:
-        folder = self.chooser("选择照片文件夹" if kind == "photos" else "选择导出到哪里")
+        folder = self.chooser(LANGUAGES[self.language()]["Choose a photo folder" if kind == "photos" else "Choose where to export"])
         if folder is None:
             return {"cancelled": True}
         return self.open_folder(folder) if kind == "photos" else {"folder": str(check_folder(folder))}
@@ -289,8 +348,8 @@ class Studio:
     def reveal(self) -> dict:
         folder = self.queue.status()["folder"]
         if not folder or not Path(folder).is_dir():
-            raise ValueError("还没有导出过照片")
-        subprocess.Popen(["/usr/bin/open", folder])
+            raise ValueError("No photos have been exported yet")
+        subprocess.Popen(["/usr/bin/open", folder], close_fds=False)
         return {}
 
 
@@ -338,11 +397,12 @@ class LocalServer(ThreadingHTTPServer):
             self.ipv6.server_close()
 
 
-def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
+def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> ThreadingHTTPServer:
     """The server's ``key`` must come along once in the address; a cookie carries it from then on."""
     key = secrets.token_urlsafe(32)
     # Cookies ignore ports, so a name of its own keeps the key from other local servers.
-    name = f"z7-{secrets.token_hex(8)}.localhost"
+    # The Mac app's own window shows nothing else, so there the plain address will do.
+    name = "127.0.0.1" if embedded else f"z7-{secrets.token_hex(8)}.localhost"
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -397,7 +457,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
                 return
             if not self._trusted() or not self._knows_key():
                 self.close_connection = True
-                self._json({"error": "请从 Z7 Color Lab 打开这个页面"}, 403)
+                self._json({"error": "Open this page from Z7 Color Lab"}, 403)
                 return
             self.server.last_seen = time.monotonic()
             try:
@@ -405,7 +465,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
             except (BrokenPipeError, ConnectionResetError):
                 self.close_connection = True
             except Exception as error:
-                self._json({"error": str(error) if not isinstance(error, KeyError) else "请求不完整"}, 400)
+                self._json({"error": str(error) if not isinstance(error, KeyError) else "The request is incomplete"}, 400)
 
         def do_GET(self):
             self._answer(self._get)
@@ -415,7 +475,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
 
         def _file(self, path: Path, cache: str = "no-store") -> None:
             if not path.is_file():
-                self._json({"error": "没有这个文件"}, 404)
+                self._json({"error": "No such file"}, 404)
                 return
             self._send(path.read_bytes(), TYPES[path.suffix], cache=cache)
 
@@ -426,6 +486,8 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
                 self._json(studio.state())
             elif route == "/api/queue":
                 self._json(studio.queue.status())
+            elif route == f"/thumb/{EXAMPLE}" and studio.example:
+                self._file(studio.example.with_name("example-camera.jpg"), "max-age=3600")
             elif route == f"/thumb/{name}":
                 self._file(studio.previews.thumbnail(studio.photo(name)), "max-age=3600")
             elif route == f"/large/{name}":
@@ -435,16 +497,21 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
                 self._send(studio.look(photo, recipe, TILE_EDGE if kind == "tile" else PREVIEW_EDGE), "image/jpeg", cache="max-age=600")
             elif route == f"/image/{name}" and name.endswith(".jpg"):
                 self._file(studio.previews.folder / name, "max-age=31536000, immutable")
-            elif route in ("/", "/studio.css", "/studio.js"):
-                self._file(WEB / (name or "index.html"))
+            elif route == "/":
+                page = (WEB / "index.html").read_bytes()
+                self._send(page.replace(b'lang="en"', f'lang="{studio.language()}"'.encode(), 1), TYPES[".html"])
+            elif route == f"/languages/{name}" and name.removesuffix(".json") in LANGUAGES:
+                self._file(WEB / "languages" / name)
+            elif route in ("/studio.css", "/studio.js"):
+                self._file(WEB / name)
             else:
-                self._json({"error": "没有这个页面"}, 404)
+                self._json({"error": "No such page"}, 404)
 
         def _post(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
                 self.close_connection = True
-                raise ValueError("文件太大")
+                raise ValueError("The file is too large")
             data = self.rfile.read(length)
             if self.path == "/api/import":
                 item = studio.library.add(unquote(self.headers.get("X-File-Name", "")), data)
@@ -453,9 +520,11 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
             body = json.loads(data or b"{}")
             routes = {
                 "/api/folder": lambda: studio.open_folder(Path(body["path"])),
+                "/api/samples": lambda: studio.open_folder(SAMPLE.parent),
                 "/api/pick": lambda: studio.pick(body["kind"]),
                 "/api/preview": lambda: studio.preview(body),
                 "/api/focus": lambda: studio.focus(body),
+                "/api/language": lambda: studio.choose_language(str(body["language"])),
                 "/api/favorite": lambda: studio.favorite(body),
                 "/api/export": lambda: studio.export(body),
                 "/api/queue": lambda: studio.control(body["action"]),
@@ -464,7 +533,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
             if self.path in routes:
                 self._json(routes[self.path]())
             else:
-                self._json({"error": "未知接口"}, 404)
+                self._json({"error": "Unknown request"}, 404)
 
     server = LocalServer(port, Handler)
     server.last_seen = time.monotonic()
@@ -523,24 +592,33 @@ def open_window(support: Path, address: str) -> None:
 
 def main() -> int:
     support = Path(os.environ.get("Z7COLORLAB_SUPPORT") or SUPPORT)
+    embedded = bool(os.environ.get("Z7COLORLAB_EMBEDDED"))  # started by the Mac app
+    browser = not embedded and not os.environ.get("Z7COLORLAB_NO_BROWSER")
     lock, address = claim(support)
-    browser = not os.environ.get("Z7COLORLAB_NO_BROWSER")
+    for _ in range(40 if embedded else 0):  # the last one may still be closing
+        if lock:
+            break
+        time.sleep(0.25)
+        lock, address = claim(support)
     if lock is None:
-        print("已经在运行")
+        print(address if embedded else "Already running", flush=True)
         if address and browser:
             open_window(support, address)
         return 0
     clear_leftovers(Path(tempfile.gettempdir()))
-    studio = Studio(default_library(), support)
-    server = make_server(studio, int(os.environ.get("Z7COLORLAB_PORT") or 0))
+    starter = PROJECT / "build" / "looks"
+    studio = Studio(default_library(), support, starter=starter if starter.is_dir() else None)
+    server = make_server(studio, int(os.environ.get("Z7COLORLAB_PORT") or 0), embedded)
     url = f"http://{server.host}/?key={server.key}"
     lock.truncate(0)
     lock.write(url)
     lock.flush()
-    print(url if not browser else "Z7 Color Lab 已启动", flush=True)
+    print(url if not browser else "Z7 Color Lab has started", flush=True)
     if browser:
         threading.Timer(0.3, open_window, args=(support, url)).start()
         threading.Thread(target=_stop_when_closed, args=(server, studio), daemon=True).start()
+    if embedded:
+        threading.Thread(target=lambda: (sys.stdin.read(), server.shutdown()), daemon=True).start()
     # A program started in the background ignores Ctrl-C, so stop tidily on a normal kill too.
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     try:

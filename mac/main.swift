@@ -1,0 +1,295 @@
+// The Mac window around the local web interface: starts the Python program, shows its page,
+// and provides menus, file dialogs and drag and drop.
+import Cocoa
+import UniformTypeIdentifiers
+import WebKit
+
+let website = URL(string: "https://max-bin.github.io/z7-color-lab/")!
+let releases = URL(string: "https://github.com/Max-Bin/z7-color-lab/releases/latest")!
+
+/// Menu words. English is the key; add a language by adding a table.
+let words: [String: [String: String]] = ["zh": [
+    "About Z7 Color Lab": "关于 Z7 Color Lab", "Check for Updates…": "检查更新…", "Hide Z7 Color Lab": "隐藏 Z7 Color Lab", "Hide Others": "隐藏其他",
+    "Show All": "全部显示", "Quit Z7 Color Lab": "退出 Z7 Color Lab", "File": "文件", "Open Folder…": "打开文件夹…", "Import NP3…": "导入 NP3…",
+    "Export…": "导出…", "Edit": "编辑", "Undo": "撤销", "Redo": "重做", "Cut": "剪切", "Copy": "拷贝", "Paste": "粘贴", "Select All": "全选",
+    "View": "显示", "Enter Full Screen": "进入全屏幕", "Window": "窗口", "Minimize": "最小化", "Zoom": "缩放", "Help": "帮助", "Z7 Color Lab Website": "Z7 Color Lab 网站",
+    "Choose a photo folder": "选择照片文件夹", "Choose where to export": "选择导出到哪里", "Choose": "选择",
+    "Photos are still being exported": "照片还在导出",
+    "If you quit now, the remaining photos will be waiting the next time you open Z7 Color Lab.": "如果现在退出，剩下的照片会在下次打开 Z7 Color Lab 时等你继续。",
+    "Keep Exporting": "继续导出", "Quit": "退出", "Z7 Color Lab has stopped": "Z7 Color Lab 已停止",
+    "Open it again to continue. Your photos are not affected.": "请重新打开。你的照片不受影响。",
+]]
+var language = Locale.preferredLanguages.lazy.map { String($0.prefix(2)) }.first { $0 == "en" || words[$0] != nil } ?? "en"
+func t(_ text: String) -> String { words[language]?[text] ?? text }
+
+/// Accepts folders, NEF photos and NP3 filters dropped anywhere on the page.
+final class DropView: WKWebView {
+    var opened: (([URL]) -> Void)?
+
+    private func files(_ info: NSDraggingInfo) -> [URL] {
+        let found = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return found.filter { $0.hasDirectoryPath || ["nef", "np3"].contains($0.pathExtension.lowercased()) }
+    }
+    private func highlight(_ on: Bool) {
+        evaluateJavaScript("document.body.classList.toggle('dropping', \(on))")
+    }
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        if files(info).isEmpty { return [] }
+        highlight(true)
+        return .copy
+    }
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { files(info).isEmpty ? [] : .copy }
+    override func draggingExited(_ info: NSDraggingInfo?) { highlight(false) }
+    override func prepareForDragOperation(_ info: NSDraggingInfo) -> Bool { !files(info).isEmpty }
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        highlight(false)
+        opened?(files(info))
+        return true
+    }
+    override func concludeDragOperation(_ info: NSDraggingInfo?) {}
+}
+
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
+    var window: NSWindow!
+    var web: DropView!
+    let spinner = NSProgressIndicator()
+    let program = Process()
+    let keepAlive = Pipe()  // the program quits when this closes, even if the app crashes
+    var address: URL?
+    var ready = false
+    var waiting: [URL] = []
+    var quitting = false
+
+    func applicationDidFinishLaunching(_: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+        buildMenus()
+        buildWindow()
+        startProgram()
+        NSApp.activate(ignoringOtherApps: true)
+        #if TESTING  // never part of a release: lets a test drive the page
+        DistributedNotificationCenter.default().addObserver(forName: .init("z7-picture"), object: nil, queue: .main) { [weak self] note in
+            self?.web.takeSnapshot(with: nil) { image, _ in
+                guard let data = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: data) else { return }
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: note.object as! String))
+            }
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("z7-test"), object: nil, queue: .main) { [weak self] note in
+            self?.web.callAsyncJavaScript(note.object as! String, arguments: [:], in: nil, in: .page) { result in
+                try? "\(result)".write(toFile: ProcessInfo.processInfo.environment["Z7_TEST_OUT"]!, atomically: true, encoding: .utf8)
+            }
+        }
+        #endif
+    }
+
+    func buildWindow() {
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1360, height: 880), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.title = "Z7 Color Lab"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = NSColor(white: 0.2, alpha: 1)
+        window.minSize = NSSize(width: 860, height: 600)
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+
+        let settings = WKWebViewConfiguration()
+        settings.websiteDataStore = .nonPersistent()  // the key to the local program is never written to disk
+        settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "z7")
+        web = DropView(frame: window.contentView!.bounds, configuration: settings)
+        web.autoresizingMask = [.width, .height]
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.registerForDraggedTypes([.fileURL])
+        web.opened = { [weak self] in self?.open($0) }
+        web.underPageBackgroundColor = window.backgroundColor
+        web.isHidden = true
+
+        spinner.style = .spinning
+        spinner.frame = NSRect(x: window.contentView!.bounds.midX - 16, y: window.contentView!.bounds.midY - 16, width: 32, height: 32)
+        spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+        spinner.startAnimation(nil)
+        window.contentView!.addSubview(spinner)
+        window.contentView!.addSubview(web)
+        window.center()
+        window.setFrameAutosaveName("main")
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: the Python program
+
+    func startProgram() {
+        let output = Pipe()
+        program.executableURL = Bundle.main.resourceURL!.appendingPathComponent("program/z7colorlab")
+        program.environment = ProcessInfo.processInfo.environment.merging(["Z7COLORLAB_EMBEDDED": "1"]) { $1 }
+        program.standardInput = keepAlive
+        program.standardOutput = output
+        program.standardError = FileHandle.nullDevice
+        program.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.programStopped() } }
+        var text = ""
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            text += String(decoding: handle.availableData, as: UTF8.self)
+            guard let end = text.firstIndex(of: "\n"), let url = URL(string: String(text[..<end])) else { return }
+            handle.readabilityHandler = nil
+            DispatchQueue.main.async {
+                self?.address = url
+                self?.web.load(URLRequest(url: url))
+            }
+        }
+        do { try program.run() } catch { programStopped() }
+    }
+
+    func programStopped() {
+        if quitting { return }
+        quitting = true
+        let alert = NSAlert()
+        alert.messageText = t("Z7 Color Lab has stopped")
+        alert.informativeText = t("Open it again to continue. Your photos are not affected.")
+        alert.addButton(withTitle: t("Quit"))
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+
+    // MARK: the page
+
+    func webView(_: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url else { return .cancel }
+        if url.host == address?.host, url.port == address?.port { return .allow }
+        if url.scheme == "https", action.navigationType == .linkActivated { NSWorkspace.shared.open(url) }
+        return .cancel
+    }
+
+    func webView(_: WKWebView, createWebViewWith _: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, url.scheme == "https" { NSWorkspace.shared.open(url) }
+        return nil
+    }
+
+    func webView(_: WKWebView, runOpenPanelWith options: WKOpenPanelParameters, initiatedByFrame _: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = options.allowsMultipleSelection
+        if let np3 = UTType(filenameExtension: "np3") { panel.allowedContentTypes = [np3] }
+        panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_: WKWebView) { web.reload() }
+
+    /// Messages from the page: its language (once it is ready to be used), or a request to choose a folder.
+    func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let body = message.body as? [String: Any] else { return (nil, "?") }
+        if let spoken = body["language"] as? String {
+            language = spoken
+            buildMenus()
+        }
+        if body["ready"] != nil {
+            ready = true
+            web.isHidden = false
+            spinner.stopAnimation(nil)
+            spinner.isHidden = true
+            window.makeFirstResponder(web)
+            if !waiting.isEmpty { open(waiting); waiting = [] }
+        }
+        guard let kind = body["pick"] as? String else { return (nil, nil) }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = kind == "export"
+        panel.message = t(kind == "export" ? "Choose where to export" : "Choose a photo folder")
+        panel.prompt = t("Choose")
+        let answer = await panel.beginSheetModal(for: window)
+        return (answer == .OK ? panel.url?.path : nil, nil)
+    }
+
+    func call(_ script: String, _ values: [String: Any] = [:]) {
+        web.callAsyncJavaScript(script, arguments: values, in: nil, in: .page)
+    }
+
+    func application(_: NSApplication, open urls: [URL]) { open(urls) }
+
+    func open(_ urls: [URL]) {
+        guard ready else { waiting += urls; return }
+        let filters = urls.filter { $0.pathExtension.lowercased() == "np3" }.compactMap { url in
+            (try? Data(contentsOf: url)).map { ["name": url.lastPathComponent, "data": $0.base64EncodedString()] }
+        }
+        if !filters.isEmpty { call("dropFilters(files)", ["files": filters]) }
+        if let folder = urls.first(where: { $0.hasDirectoryPath }) ?? urls.first(where: { $0.pathExtension.lowercased() == "nef" })?.deletingLastPathComponent() {
+            call("openPath(path)", ["path": folder.path])
+        }
+    }
+
+    // MARK: menus
+
+    func buildMenus() {
+        let bar = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let menu = NSMenu(title: t(title))
+            items.forEach(menu.addItem)
+            let holder = NSMenuItem()
+            holder.submenu = menu
+            bar.addItem(holder)
+            return menu
+        }
+        func item(_ title: String, _ action: Selector, _ key: String = "", _ keys: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: t(title), action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = keys
+            return item
+        }
+        _ = menu("Z7 Color Lab", [
+            item("About Z7 Color Lab", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), item("Check for Updates…", #selector(checkUpdates)), .separator(),
+            item("Hide Z7 Color Lab", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(), item("Quit Z7 Color Lab", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = menu("File", [item("Open Folder…", #selector(openFolder), "o"), item("Import NP3…", #selector(importFilters), "i"), .separator(), item("Export…", #selector(export), "e")])
+        _ = menu("Edit", [
+            item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(), item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(selectEverything), "a"),
+        ])
+        _ = menu("View", [item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
+        NSApp.windowsMenu = menu("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)))])
+        NSApp.helpMenu = menu("Help", [item("Z7 Color Lab Website", #selector(openWebsite))])
+        NSApp.mainMenu = bar
+    }
+
+    @objc func checkUpdates() { NSWorkspace.shared.open(releases) }
+    @objc func openWebsite() { NSWorkspace.shared.open(website) }
+    @objc func openFolder() { call("openFolder()") }
+    @objc func importFilters() { call("importFilters()") }
+    @objc func export() { call("openExport()") }
+    @objc func selectEverything() { call("selectEverything()") }
+
+    // MARK: quitting
+
+    func windowShouldClose(_: NSWindow) -> Bool {
+        NSApp.terminate(nil)
+        return false
+    }
+
+    func applicationShouldTerminate(_: NSApplication) -> NSApplication.TerminateReply {
+        if quitting || !ready { return .terminateNow }
+        web.evaluateJavaScript("unfinished()") { [self] count, _ in
+            guard (count as? Int ?? 0) > 0 else { return leave(true) }
+            let alert = NSAlert()
+            alert.messageText = t("Photos are still being exported")
+            alert.informativeText = t("If you quit now, the remaining photos will be waiting the next time you open Z7 Color Lab.")
+            alert.addButton(withTitle: t("Keep Exporting"))
+            alert.addButton(withTitle: t("Quit"))
+            window.deminiaturize(nil)
+            alert.beginSheetModal(for: window) { [self] in leave($0 == .alertSecondButtonReturn) }
+        }
+        return .terminateLater
+    }
+
+    func leave(_ yes: Bool) {
+        quitting = yes
+        NSApp.reply(toApplicationShouldTerminate: yes)
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        quitting = true
+        try? keepAlive.fileHandleForWriting.close()
+    }
+}
+
+let app = NSApplication.shared
+let delegate = App()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

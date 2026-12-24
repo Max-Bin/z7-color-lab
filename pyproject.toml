@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "z7-color-lab"
-version = "0.1.0"
+version = "1.0.0"
 description = "Develop Nikon Z7 NEF photos with Imaging Recipes, locally"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,7 +15,7 @@ dependencies = ["numpy>=1.26", "Pillow>=10", "rawpy>=0.21", "tifffile>=2024.1"]
 z7colorlab = "z7colorlab.studio:main"
 
 [tool.setuptools.package-data]
-z7colorlab = ["web/*", "studio_web/*"]
+z7colorlab = ["web/*", "studio_web/*", "studio_web/languages/*"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

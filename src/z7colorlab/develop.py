@@ -28,7 +28,7 @@ _SKIP_EXIF = {37500, 37510, 40960, 40961, 40962, 40963, 40965}
 def blend(base: np.ndarray, effect: np.ndarray, strength: float) -> np.ndarray:
     """Mix two renderings of one photo; 0 is ``base`` and 1 is ``effect``."""
     if base.shape != effect.shape:
-        raise ValueError("两张渲染图的尺寸不一致")
+        raise ValueError("The two renders differ in size")
     if strength >= 1:
         return effect
     if strength <= 0:

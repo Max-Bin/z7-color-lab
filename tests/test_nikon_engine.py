@@ -59,6 +59,11 @@ class NikonEngineTests(unittest.TestCase):
         self.assertIn("DevelopColorMode=1", job)
         self.assertNotIn(f"InputFile={self.nef}", job)
 
+    def test_the_engine_starts_without_forking(self):
+        # Forking hangs in the packaged app: numpy's threads and fork wait for each other.
+        with mock.patch("subprocess._fork_exec", side_effect=AssertionError("forked")):
+            self.assertTrue(self.engine().render(self.nef, None, self.out).is_file())
+
     def test_existing_output_is_never_overwritten(self):
         self.out.parent.mkdir()
         self.out.write_bytes(b"mine")
@@ -70,32 +75,32 @@ class NikonEngineTests(unittest.TestCase):
     def test_bad_np3_is_rejected_before_rendering(self):
         good = synthetic_flexible_np3()
         for bad in (b"not a picture control", good[:-9]):
-            with self.assertRaisesRegex(EngineError, "滤镜"):
+            with self.assertRaisesRegex(EngineError, "filter"):
                 self.engine().render(self.nef, bad, self.out)
         self.assertFalse(self.log.exists())
 
     def test_missing_program(self):
         engine = NikonEngine(self.dir / "nothing")
         self.assertFalse(engine.status().available)
-        self.assertIn("尼康工坊", engine.status().detail)
-        with self.assertRaisesRegex(EngineError, "尼康工坊"):
+        self.assertIn("NX Studio", engine.status().detail)
+        with self.assertRaisesRegex(EngineError, "NX Studio"):
             engine.render(self.nef, None, self.out)
 
     def test_missing_nef(self):
-        with self.assertRaisesRegex(EngineError, "找不到照片"):
+        with self.assertRaisesRegex(EngineError, "cannot be found"):
             self.engine().render(self.dir / "x.NEF", None, self.out)
 
     def test_no_output_and_timeout_leave_nothing(self):
         with self.assertRaisesRegex(EngineError, "no license"):
             self.engine("silent").render(self.nef, None, self.out)
-        with self.assertRaisesRegex(EngineError, "超时"):
+        with self.assertRaisesRegex(EngineError, "did not finish"):
             self.engine("hang").render(self.nef, None, self.out, timeout=1)
         self.assertFalse(self.out.exists())
 
     def test_low_disk_space_stops(self):
         usage = mock.Mock(free=nikon_engine.MIN_FREE_BYTES - 1)
         with mock.patch.object(nikon_engine.shutil, "disk_usage", return_value=usage):
-            with self.assertRaisesRegex(EngineError, "空间不足"):
+            with self.assertRaisesRegex(EngineError, "disk space"):
                 self.engine().render(self.nef, None, self.out)
 
 

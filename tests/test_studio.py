@@ -124,9 +124,9 @@ class LibraryTests(Base):
         self.assertEqual((first.name, second.name), ("滤_镜", "滤_镜-2"))
         self.assertEqual(first.path.parent, self.dir / "0-我导入的")
         self.assertEqual(library.read(second.id), synthetic_flexible_np3())
-        with self.assertRaisesRegex(ValueError, "灵活颜色"):
+        with self.assertRaisesRegex(ValueError, "Flexible Color"):
             library.add("x.NP3", b"junk")
-        with self.assertRaisesRegex(ValueError, "没有这款"):
+        with self.assertRaisesRegex(ValueError, "no longer"):
             library.read("nope")
 
 
@@ -235,7 +235,7 @@ class QueueTests(Base):
         with mock.patch.object(export_queue.shutil, "disk_usage", return_value=mock.Mock(free=0)):
             queue.add(self.photos(1), "f", None, ExportOptions(self.dir / "out"))
             status = self.wait(queue, lambda s: s["paused"])
-        self.assertIn("空间不足", status["notice"])
+        self.assertIn("disk space", status["notice"])
         queue.resume()
         self.assertEqual(self.wait(queue)["counts"]["done"], 1)
 

@@ -6,8 +6,6 @@ dist/
 .DS_Store
 .claude/
 *.app/
-# Filters you import yourself stay on your computer.
-filters/0-我导入的/
 # Only the CC0 samples belong in the repository.
 *.NEF
 *.nef

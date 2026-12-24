@@ -82,7 +82,7 @@ def unique_path(path: Path) -> Path:
 
 def _copy(source: Path, target: Path) -> None:
     # An APFS clone takes no extra disk space; fall back to a normal copy.
-    if subprocess.run(["/bin/cp", "-c", str(source), str(target)], capture_output=True).returncode:
+    if subprocess.run(["/bin/cp", "-c", str(source), str(target)], capture_output=True, close_fds=False).returncode:
         shutil.copyfile(source, target)
 
 
@@ -92,14 +92,14 @@ class NikonEngine:
 
     def status(self) -> EngineStatus:
         if not os.access(self.executable, os.X_OK):
-            return EngineStatus(False, "", "没有找到尼康工坊的渲染程序，请先安装 NX Studio 并登录尼康 ID")
+            return EngineStatus(False, "", "NX Studio was not found. Install it and sign in with your Nikon ID, then open Z7 Color Lab again")
         version = ""
         try:
             with (self.executable.parent.parent / "Info.plist").open("rb") as stream:
                 version = str(plistlib.load(stream).get("CFBundleShortVersionString", ""))
         except (OSError, plistlib.InvalidFileException):
             pass
-        return EngineStatus(True, version, f"尼康工坊 {version}".strip())
+        return EngineStatus(True, version, f"NX Studio {version}".strip())
 
     def render(
         self,
@@ -120,20 +120,20 @@ class NikonEngine:
             raise EngineError(status.detail)
         nef, output = Path(nef), Path(output)
         if not nef.is_file():
-            raise EngineError(f"找不到照片：{nef}")
+            raise EngineError(f"The photo cannot be found: {nef}")
         if np3 is not None:
             try:
                 valid = isinstance(parse_picture_control(np3), FlexibleProfile)
             except (PictureControlError, IndexError, ValueError) as error:
-                raise EngineError(f"滤镜文件已损坏或格式不对：{error}") from error
+                raise EngineError("This filter file is damaged or has the wrong format") from error
             if not valid:
-                raise EngineError("这个滤镜不是云创/灵活颜色格式")
+                raise EngineError("This filter is not a Flexible Color recipe")
         output.parent.mkdir(parents=True, exist_ok=True)
 
         with tempfile.TemporaryDirectory(prefix="z7colorlab-") as folder:
             work = Path(folder)
             if min(shutil.disk_usage(p).free for p in (work, output.parent)) < MIN_FREE_BYTES:
-                raise EngineError("磁盘空间不足 2 GB，已停止")
+                raise EngineError("Less than 2 GB of disk space is left")
             source, result, job = work / "input.NEF", work / "output.tif", work / "job.hyd"
             _copy(nef, source)
             lines = [f"InputFile={source}", f"OutputFile={result}"]
@@ -163,12 +163,15 @@ class NikonEngine:
                     text=True,
                     errors="replace",
                     timeout=timeout,
+                    stdin=subprocess.DEVNULL,
+                    close_fds=False,  # so Python does not fork, which can hang while numpy's threads work
                 )
             except subprocess.TimeoutExpired as error:
-                raise EngineError(f"渲染超时（{timeout:g} 秒）：{nef.name}") from error
+                raise EngineError(f"NX Studio did not finish within {timeout:g} seconds: {nef.name}") from error
             if not result.is_file() or result.stat().st_size == 0:
                 message = (process.stdout + process.stderr).strip()[-300:]
-                raise EngineError(f"尼康引擎没有输出图片：{nef.name} {message}".strip())
+                detail = f"{nef.name} {message}".strip()
+                raise EngineError(f"NX Studio produced no image: {detail}")
             final = unique_path(output)
             shutil.move(result, final)
             return final
