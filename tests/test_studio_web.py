@@ -6,6 +6,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_core import synthetic_flexible_np3
 from test_studio import FakeEngine
@@ -22,6 +23,10 @@ class WebTests(unittest.TestCase):
         (self.dir / "照片" / "子").mkdir(parents=True)
         for name in ("a.NEF", "子/b.nef", "c.jpg", "._a.NEF"):
             (self.dir / "照片" / name).write_bytes(b"raw")
+        # The fake engine cannot develop a real chart, so use the path for unsuitable photos.
+        sample = mock.patch("z7colorlab.studio.SAMPLE", self.dir / "none.NEF")
+        sample.start()
+        self.addCleanup(sample.stop)
         self.studio = Studio(self.dir / "lib", self.dir / "support", self.dir / "cache", FakeEngine(), chooser=lambda _: None)
         self.addCleanup(self.studio.queue.close)
         self.server = make_server(self.studio)
