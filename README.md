@@ -30,7 +30,7 @@ This app uses only NX Studio's rendering engine and brings its own interface and
 
 1. Install NX Studio, open it once and sign in.
 2. Download the latest version for [Apple silicon](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg) or [Intel](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg), open it and drag Z7 Color Lab to Applications.
-3. Open Z7 Color Lab. It is not notarized by Apple, so macOS blocks the first launch. Go to System Settings, Privacy & Security, scroll down and click **Open Anyway**. This is needed only once.
+3. Open Z7 Color Lab. It is signed and notarized by Apple; the first time, macOS asks whether to open an app from the internet. Click **Open**.
 
 Two CC0 sample photos are included; choose **Try the sample photos** on the start screen.
 

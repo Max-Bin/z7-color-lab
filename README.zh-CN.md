@@ -30,7 +30,7 @@
 
 1. 安装尼康工坊，打开并登录一次。
 2. 下载最新版：[Apple 芯片](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Apple-silicon.dmg)或 [Intel 芯片](https://github.com/Max-Bin/z7-color-lab/releases/latest/download/Z7-Color-Lab-Intel.dmg)。打开后把 Z7 Color Lab 拖进“应用程序”。
-3. 打开 Z7 Color Lab。它没有经过苹果公证，所以第一次会被 macOS 拦下。打开“系统设置”，进入“隐私与安全性”，向下滚动，点**仍要打开**。只需要做一次。
+3. 打开 Z7 Color Lab。它已经过苹果签名和公证；第一次打开时，macOS 会问是否打开从网上下载的应用，点**打开**。
 
 应用里附带两张 CC0 样片，在开始页面点**试用样片**就能打开。
 
