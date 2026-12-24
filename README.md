@@ -22,15 +22,15 @@
 
 - macOS（在 Apple 芯片的 Mac 上开发和测试）
 - [尼康工坊 NX Studio](https://downloadcenter.nikonimglib.com/)，安装并登录过一次；开发时使用 1.11.0
-- Python 3.11 或更新
+- [uv](https://docs.astral.sh/uv/)（`brew install uv`），它会自动准备合适的 Python
 
 ## 安装
 
 ```sh
 git clone https://github.com/Max-Bin/z7-color-lab.git
 cd z7-color-lab
-python3 -m venv .venv
-.venv/bin/pip install -e .
+uv venv --python 3.13
+uv pip install -e .
 .venv/bin/python launcher.py
 ```
 
