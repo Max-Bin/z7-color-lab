@@ -64,7 +64,7 @@ uv pip install -e .
 | `previews.py` | 引擎排队和预览缓存 |
 | `develop.py`、`export_queue.py` | 成片和批量导出 |
 | `library.py` | 滤镜库 |
-| `studio.py`、`studio_web/` | 本地界面，只监听 127.0.0.1 |
+| `studio.py`、`studio_web/` | 本地界面，只在本机可访问 |
 
 运行测试：`.venv/bin/python -m unittest discover -s tests`
 

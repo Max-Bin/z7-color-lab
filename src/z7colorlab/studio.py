@@ -1,6 +1,7 @@
-"""Z7 Color Lab's local web app. Listens on 127.0.0.1 only."""
+"""Z7 Color Lab's local web app. Listens on this computer only (127.0.0.1 and ::1)."""
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import hmac
@@ -11,6 +12,8 @@ import os
 import secrets
 import shutil
 import signal
+import socket
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -291,6 +294,50 @@ class Studio:
         return {}
 
 
+class _IPv6Side(socketserver.TCPServer):
+    address_family = socket.AF_INET6
+    allow_reuse_address = True
+
+
+class LocalServer(ThreadingHTTPServer):
+    """Answers on the same port of 127.0.0.1 and ::1.
+
+    Browsers may look for a .localhost name on either, so another program must not be able to
+    wait on one of them for the key.
+    """
+
+    daemon_threads = True
+
+    def __init__(self, port: int, handler) -> None:
+        self.ipv6 = None
+        for attempt in range(20):
+            super().__init__(("127.0.0.1", port), handler)
+            try:
+                self.ipv6 = _IPv6Side(("::1", self.server_address[1]), handler)
+                self.ipv6.process_request = self.process_request
+                return
+            except OSError as error:
+                if error.errno in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+                    return  # without IPv6 nobody can listen there
+                self.server_close()
+                if port or error.errno != errno.EADDRINUSE or attempt == 19:
+                    raise
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        if self.ipv6:
+            threading.Thread(target=self.ipv6.serve_forever, args=(poll_interval,), daemon=True).start()
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            if self.ipv6:
+                self.ipv6.shutdown()
+
+    def server_close(self) -> None:
+        super().server_close()
+        if self.ipv6:
+            self.ipv6.server_close()
+
+
 def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
     """The server's ``key`` must come along once in the address; a cookie carries it from then on."""
     key = secrets.token_urlsafe(32)
@@ -419,8 +466,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
             else:
                 self._json({"error": "未知接口"}, 404)
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads = True
+    server = LocalServer(port, Handler)
     server.last_seen = time.monotonic()
     server.key = key
     server.host = f"{name}:{server.server_address[1]}"

@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -97,6 +98,22 @@ class WebTests(unittest.TestCase):
         page = self.dir / "open.html"
         self.assertEqual(page.stat().st_mode & 0o777, 0o600)
         self.assertIn("?key=secret", page.read_text())
+
+    def test_no_other_program_can_answer_on_ipv6(self):
+        with socket.socket(socket.AF_INET6) as other:
+            with self.assertRaises(OSError):
+                other.bind(("::1", self.port))
+        for cookie, status in ((f"z7colorlab={self.server.key}", 200), ("", 403)):
+            connection = http.client.HTTPConnection("::1", self.port, timeout=10)
+            connection.request("GET", "/api/state", headers={"Host": self.server.host, "Cookie": cookie})
+            self.assertEqual(connection.getresponse().status, status)
+            connection.close()
+        with socket.socket(socket.AF_INET6) as other:
+            other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            other.bind(("::1", 0))
+            other.listen()
+            with self.assertRaises(OSError):
+                make_server(self.studio, other.getsockname()[1])
 
     def test_last_folder_is_remembered(self):
         self.ask("/api/folder", {"path": str(self.dir / "照片")})
