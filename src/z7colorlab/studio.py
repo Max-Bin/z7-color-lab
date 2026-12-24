@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
+import hmac
 import io
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Optional
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
@@ -287,6 +290,9 @@ class Studio:
 
 
 def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
+    """The server's ``key`` must come along once in the address; a cookie carries it from then on."""
+    key = secrets.token_urlsafe(32)
+
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -312,12 +318,36 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
             port = self.server.server_address[1]
             return host in (f"127.0.0.1:{port}", f"localhost:{port}") and self.headers.get("Origin", f"http://{host}") == f"http://{host}"
 
+        def _knows_key(self) -> bool:
+            try:
+                sent = SimpleCookie(self.headers.get("Cookie", "")).get(self._cookie())
+            except CookieError:
+                return False
+            return sent is not None and hmac.compare_digest(sent.value.encode(), key.encode())
+
+        def _cookie(self) -> str:
+            return f"z7colorlab-{self.server.server_address[1]}"  # cookies are shared between ports
+
+        def _sign_in(self) -> bool:
+            address = urlparse(self.path)
+            sent = parse_qs(address.query).get("key", [""])[0]
+            if self.command != "GET" or address.path != "/" or not hmac.compare_digest(sent.encode(), key.encode()):
+                return False
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{self._cookie()}={key}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+
         def _answer(self, action) -> None:
-            self.server.last_seen = time.monotonic()
-            if not self._trusted():
-                self.close_connection = True
-                self._json({"error": "拒绝访问"}, 403)
+            if self._trusted() and self._sign_in():
                 return
+            if not self._trusted() or not self._knows_key():
+                self.close_connection = True
+                self._json({"error": "请从 Z7 Color Lab 打开这个页面"}, 403)
+                return
+            self.server.last_seen = time.monotonic()
             try:
                 action()
             except (BrokenPipeError, ConnectionResetError):
@@ -387,6 +417,7 @@ def make_server(studio: Studio, port: int = 0) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.last_seen = time.monotonic()
+    server.key = key
     return server
 
 
@@ -419,7 +450,8 @@ def clear_leftovers(folder: Path, older_than: float = 3600) -> None:
 def claim(support: Path):
     """An open lock file if this is the only copy running, else the other copy's address."""
     support.mkdir(parents=True, exist_ok=True)
-    lock = (support / "running").open("a+")
+    lock = open(support / "running", "a+", opener=lambda path, flags: os.open(path, flags, 0o600))
+    os.fchmod(lock.fileno(), 0o600)  # it holds the key
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return lock, ""
@@ -440,7 +472,7 @@ def main() -> int:
     clear_leftovers(Path(tempfile.gettempdir()))
     studio = Studio(default_library(), support)
     server = make_server(studio, int(os.environ.get("Z7COLORLAB_PORT") or 0))
-    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    url = f"http://127.0.0.1:{server.server_address[1]}/?key={server.key}"
     lock.truncate(0)
     lock.write(url)
     lock.flush()

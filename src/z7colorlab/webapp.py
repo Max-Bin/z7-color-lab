@@ -467,7 +467,8 @@ def _open_app(url: str) -> None:
         for browser in ("Google Chrome", "Microsoft Edge"):
             app_path = Path("/Applications") / f"{browser}.app"
             if app_path.exists():
-                subprocess.Popen(["open", "-a", str(app_path), "--args", f"--app={url}"])
+                # -n passes the arguments on even if the browser is already running.
+                subprocess.Popen(["open", "-na", str(app_path), "--args", f"--app={url}"])
                 return
         webbrowser.open(url)
         return

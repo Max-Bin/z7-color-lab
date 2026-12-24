@@ -38,7 +38,8 @@ class WebTests(unittest.TestCase):
     def ask(self, path, body=None, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         data = body if isinstance(body, (bytes, type(None))) else json.dumps(body)
-        connection.request("GET" if body is None else "POST", path, data, headers or {})
+        cookie = {"Cookie": f"z7colorlab-{self.port}={self.server.key}"}
+        connection.request("GET" if body is None else "POST", path, data, cookie | (headers or {}))
         response = connection.getresponse()
         content = response.read()
         connection.close()
@@ -74,6 +75,19 @@ class WebTests(unittest.TestCase):
         for path in ("/image/..%2f..%2fsupport%2fsettings.json", "/../studio.py", "/thumb/nope", "/image/x.jpg"):
             self.assertIn(self.ask(path)[0], (400, 404))
 
+    def test_the_key_is_required(self):
+        for cookie in ("", "x=1", f"z7colorlab-{self.port}=wrong"):
+            self.assertEqual(self.ask("/api/state", headers={"Cookie": cookie})[0], 403)
+            self.assertEqual(self.ask("/api/queue", {"action": "cancel"}, {"Cookie": cookie})[0], 403)
+        for path, status in (("/?key=wrong", 403), (f"/api/state?key={self.server.key}", 403), (f"/?key={self.server.key}", 303)):
+            connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            connection.request("GET", path)
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            self.assertEqual(response.status, status)
+        self.assertIn("HttpOnly; SameSite=Strict", response.headers["Set-Cookie"])
+
     def test_last_folder_is_remembered(self):
         self.ask("/api/folder", {"path": str(self.dir / "照片")})
         again = Studio(self.dir / "lib", self.dir / "support", self.dir / "cache", FakeEngine())
@@ -88,6 +102,7 @@ class WebTests(unittest.TestCase):
 
     def test_second_copy_finds_the_first(self):
         lock, _ = claim(self.dir)
+        self.assertEqual((self.dir / "running").stat().st_mode & 0o777, 0o600)
         lock.write("http://127.0.0.1:1/")
         lock.flush()
         self.assertEqual(claim(self.dir), (None, "http://127.0.0.1:1/"))
