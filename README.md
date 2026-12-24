@@ -1,30 +1,32 @@
 # Z7 Color Lab
 
-在 Mac 上给 Nikon Z7 的 NEF 照片套**尼康云创（灵活颜色）滤镜**并批量导出，用来替代 Lightroom 的调色部分。
+English | [简体中文](README.zh-CN.md)
 
-*Apply Nikon Imaging Cloud (Flexible Color) recipes to Nikon Z7 NEF photos on a Mac, using NX Studio's own rendering engine behind a cleaner interface. Everything runs locally.*
+Apply **Nikon Imaging Cloud (Flexible Color) recipes** to Nikon Z7 NEF photos on a Mac and export them in batches. It is meant to replace the color part of Lightroom.
 
-![界面截图](docs/screenshot.jpg)
+![Screenshot](docs/screenshot.jpg)
 
-初代 Z7 机身不支持灵活颜色，但尼康工坊（NX Studio）可以在电脑上把它套到 Z7 的 NEF 上。
-这个工具只借用尼康工坊的显影引擎，界面和批量导出是自己的，所以颜色是尼康的，操作不必忍受尼康工坊。
+The original Z7 does not support Flexible Color in the camera, but Nikon's NX Studio can apply it to Z7 NEF files on a computer.
+This tool uses only NX Studio's rendering engine and brings its own interface and batch export, so you get Nikon's colors without NX Studio's interface.
 
-## 特点
+> The app's interface is currently in Chinese only.
 
-- **点滤镜马上看到效果。** 每款滤镜先用自制的全色域色卡测一次，得到一张颜色表，之后换任何照片都是即时预览；停下后自动换成尼康引擎的准确图。
-- **颜色可信。** 与尼康工坊手动导出相比，平均 ΔE2000 为 0.04。导出始终使用尼康引擎。
-- **强度可调**，拖动时实时变化。
-- **批量导出** JPEG 或 16 位 TIFF，带 sRGB 描述文件和拍摄信息；可暂停、重试，中途崩溃后能接着导，不漏不重。
-- **附带 2013 款滤镜**，可搜索、收藏、导入自己的 NP3。其中 1685 款能在电脑上套用，328 款旧格式供机内使用；1247 款由程序按胶片参数生成，未经实测。
-- **照片不上传，NEF 只读，不覆盖已有文件。**
+## Features
 
-## 需要
+- **See a filter the moment you click it.** Each filter is measured once on a synthetic color chart and turned into a color table, which then gives instant previews on any photo. When you pause, the preview is replaced by an exact render from Nikon's engine.
+- **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
+- **Adjustable strength**, updated live as you drag.
+- **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos.
+- **2013 filters included**, with search, favorites and import of your own NP3 files. 1685 of them work on the computer; 328 are in an older format for in-camera use. 1247 were computer-generated from film data and are untested.
+- **Your photos stay on your computer.** NEF files are only read, and existing files are never overwritten.
 
-- macOS（在 Apple 芯片的 Mac 上开发和测试）
-- [尼康工坊 NX Studio](https://downloadcenter.nikonimglib.com/)，安装并登录过一次；开发时使用 1.11.0
-- [uv](https://docs.astral.sh/uv/)（`brew install uv`），它会自动准备合适的 Python
+## Requirements
 
-## 安装
+- macOS (developed and tested on a Mac with Apple silicon)
+- [NX Studio](https://downloadcenter.nikonimglib.com/), installed and signed in once; developed with version 1.11.0
+- [uv](https://docs.astral.sh/uv/) (`brew install uv`), which sets up a suitable Python by itself
+
+## Installation
 
 ```sh
 git clone https://github.com/Max-Bin/z7-color-lab.git
@@ -34,48 +36,46 @@ uv pip install -e .
 .venv/bin/python launcher.py
 ```
 
-想双击打开，运行 `scripts/make_app.sh`，会在项目文件夹旁边生成 `Z7 Color Lab.app`。
+For an app you can double-click, run `scripts/make_app.sh`. It creates `Z7 Color Lab.app` next to the project folder.
 
-`samples/` 里有两张 CC0 的测试 NEF，可以直接打开试用。
+`samples/` contains two CC0 NEF files to try it with.
 
-## 快捷键
+## Keyboard shortcuts
 
-| 键 | 作用 |
+| Key | Action |
 |---|---|
-| ← → | 上一张、下一张照片 |
-| ↑ ↓ | 上一款、下一款滤镜 |
-| 空格（按住） | 看原图 |
-| F | 收藏当前滤镜 |
-| Shift + 勾选 | 连续选中多张照片 |
+| ← → | Previous or next photo |
+| ↑ ↓ | Previous or next filter |
+| Space (hold) | Show the original |
+| F | Add the current filter to favorites |
+| Shift + checkbox | Select a range of photos |
 
-## 已知限制
+## Known limitations
 
-- 调用尼康工坊的引擎**不是尼康公开的功能**，尼康工坊升级后可能失效。
-- 只在初代 Z7（固件 3.80）的照片上系统测试过。
-- 即时预览是近似的：在 4 张没参与计算的照片上平均 ΔE2000 约 0.6–1.6；机内设置差别大的照片会偏到 3 左右。准确图和导出不受影响。
-- 导出全尺寸照片约 3–6 秒一张，取决于电脑负载。
+- Running NX Studio's engine this way is **not a feature Nikon documents**, so an NX Studio update may break it.
+- Only photos from the original Z7 (firmware 3.80) have been tested systematically.
+- Instant previews are approximate: about ΔE2000 0.6 to 1.6 on average on four photos that were not used to build the tables, and around 3 for photos with very different in-camera settings. Exact previews and exports are not affected.
+- A full-size export takes about 3 to 6 seconds per photo, depending on how busy the computer is.
 
-## 代码
+## Code
 
-| 文件 | 作用 |
+| File | Purpose |
 |---|---|
-| `nikon_engine.py` | 调用尼康引擎 |
-| `chart.py`、`looks.py` | 生成色卡 NEF，测出每款滤镜的颜色表 |
-| `previews.py` | 引擎排队和预览缓存 |
-| `develop.py`、`export_queue.py` | 成片和批量导出 |
-| `library.py` | 滤镜库 |
-| `studio.py`、`studio_web/` | 本地界面，只在本机可访问 |
+| `nikon_engine.py` | Runs Nikon's engine |
+| `chart.py`, `looks.py` | Create the color chart NEF and measure each filter's color table |
+| `previews.py` | Engine queue and preview cache |
+| `develop.py`, `export_queue.py` | Final images and batch export |
+| `library.py` | Filter library |
+| `studio.py`, `studio_web/` | Local interface, reachable only from this computer |
 
-运行测试：`.venv/bin/python -m unittest discover -s tests`
+Run the tests with `.venv/bin/python -m unittest discover -s tests`.
 
-设置和导出记录在 `~/Library/Application Support/Z7ColorLab`，预览缓存在 `~/Library/Caches/Z7ColorLab`（上限 1 GB）。
+Settings and export history are kept in `~/Library/Application Support/Z7ColorLab`, and the preview cache in `~/Library/Caches/Z7ColorLab` (up to 1 GB).
 
-## 许可和致谢
+## License and credits
 
-代码以 [MIT](LICENSE) 发布，基于 [Z5 Color Lab](https://github.com/FrogINcharge/Z5-Color-Lab)，并参考了
-[nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher)，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+The code is released under the [MIT license](LICENSE). It is based on [Z5 Color Lab](https://github.com/FrogINcharge/Z5-Color-Lab) and draws on [nikon-picture-control-matcher](https://github.com/gerard662/nikon-picture-control-matcher); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-**`filters/` 里的滤镜不在 MIT 范围内**，版权归尼康和各原作者，来源与许可逐一列在 [filters/LICENSES.md](filters/LICENSES.md)。
-作者如需更正署名或移除，请提交 issue。
+**The filters in `filters/` are not covered by the MIT license.** They belong to Nikon and their authors. Every source and its license is listed in [filters/LICENSES.md](filters/LICENSES.md). If you are an author and want a credit corrected or a file removed, please open an issue.
 
-本项目与尼康公司无关，也未获其认可。Nikon、NX Studio、Picture Control 等名称归尼康公司所有。
+This project is not affiliated with or endorsed by Nikon. Nikon, NX Studio, Picture Control and other names belong to Nikon Corporation.
