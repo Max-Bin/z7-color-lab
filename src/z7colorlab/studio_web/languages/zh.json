@@ -191,5 +191,9 @@
  "This ZIP file cannot be read": "无法读取这个 ZIP 文件",
  "There are no Flexible Color NP3 files in this ZIP file": "这个 ZIP 文件里没有“灵活颜色”NP3 滤镜",
  "This preset does not change any colors, so there is nothing to convert": "这个预设不改变颜色，没有可转换的内容",
- "This is not a Lightroom preset": "这不是 Lightroom 预设"
+ "This is not a Lightroom preset": "这不是 Lightroom 预设",
+ "D-Lighting on": "D-Lighting 开",
+ "D-Lighting off": "D-Lighting 关",
+ "The camera brightened the shadows of this photo with Active D-Lighting. Lightroom ignores that, so turn it off to get the same brightness as there.": "拍这张照片时相机开了动态 D-Lighting，会提亮暗部。Lightroom 不理会这个设置，想和 Lightroom 一样亮，就把它关掉。",
+ "Lightroom ignores the D-Lighting of your photo. Turn it off at the top for the same brightness.": "Lightroom 不理会照片的动态 D-Lighting，想要一样的亮度，请在上方把它关掉。"
 }

@@ -49,12 +49,12 @@ def _by_rows(work, rows: int) -> None:
     list(_POOL.map(work, (slice(top, top + _ROWS) for top in range(0, rows, _ROWS))))
 
 
-def develop(engine: NikonEngine, nef: Path, np3: Optional[bytes], strength: float = 1, edge: Optional[int] = None, slot=nullcontext) -> np.ndarray:
+def develop(engine: NikonEngine, nef: Path, np3: Optional[bytes], strength: float = 1, edge: Optional[int] = None, slot=nullcontext, lighting: bool = True) -> np.ndarray:
     """16-bit sRGB pixels of ``nef`` with ``np3`` applied at ``strength``. ``slot()`` is held only while the engine runs."""
     with tempfile.TemporaryDirectory(prefix="z7colorlab-dev-") as folder:
         def render(recipe: Optional[bytes], name: str) -> np.ndarray:
             with slot():
-                path = engine.render(nef, recipe, Path(folder) / name, width=edge)
+                path = engine.render(nef, recipe, Path(folder) / name, width=edge, lighting=lighting)
             pixels = tifffile.imread(path)[..., :3]
             path.unlink()
             return pixels

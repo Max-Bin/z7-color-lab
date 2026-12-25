@@ -110,12 +110,14 @@ async function askTiles() {
   const box = $('tiles'), n = columns();
   if (!shown() || document.hidden || !S.shown.length) return;
   const first = Math.floor(box.scrollTop / ROW) * n, last = Math.ceil((box.scrollTop + box.clientHeight) / ROW) * n;
-  const seen = S.shown.slice(first, last).filter(Boolean).map(f => f.id), request = shown() + seen;
+  const seen = S.shown.slice(first, last).filter(Boolean).map(f => f.id), request = shown() + seen + S.lighting;
   if (seen.every(id => S.tiles[id]) && S.asked === request) return;
   S.asked = request;
-  const photo = shown(), {ready} = await api('/api/focus', {photo, filters: seen}), fresh = ready.filter(id => !S.tiles[id]);
-  if (photo !== shown() || !fresh.length) return;
-  fresh.forEach(id => S.tiles[id] = `/tile/${photo}/${id}`);
+  const photo = shown(), {ready, lighting} = await api('/api/focus', {photo, filters: seen}), fresh = ready.filter(id => !S.tiles[id]);
+  if (S.asked !== request) return;
+  $('lighting').hidden = !lighting;
+  if (!fresh.length) return;
+  fresh.forEach(id => S.tiles[id] = `/tile/${photo}/${id}?${S.lighting}`);
   drawTiles();
 }
 function chooseFilter(id) {
@@ -151,7 +153,7 @@ async function show() {
       S.base = photo; $('effect').removeAttribute('src'); $('photo').hidden = false; fit(); layers();
     }
     if (filter && S.tiles[filter]) {
-      const quick = Object.assign(new Image(), {src: `/quick/${photo}/${filter}`});
+      const quick = Object.assign(new Image(), {src: `/quick/${photo}/${filter}?${S.lighting}`});
       await quick.decode().then(() => { if (turn === S.turn) { $('effect').src = quick.src; layers(); } }, () => {});
       if (turn !== S.turn) return;
       // Skimming through filters should not queue an engine render for each one.
@@ -186,6 +188,12 @@ function fit() {
   const scale = Math.min((stage.clientWidth - 32) / image.naturalWidth, (stage.clientHeight - 12) / image.naturalHeight);
   $('photo').style.width = image.naturalWidth * scale + 'px'; $('photo').style.height = image.naturalHeight * scale + 'px';
 }
+
+const nameLighting = () => { $('lighting').textContent = S.lighting ? t('D-Lighting on') : t('D-Lighting off'); };
+$('lighting').onclick = () => attempt(async () => {
+  S.lighting = (await api('/api/lighting', {on: !S.lighting})).lighting;
+  nameLighting(); S.tiles = {}; drawTiles(); show(); await askTiles();
+});
 
 /* Photos */
 function loadPhotos({folder, photos}) {
@@ -373,7 +381,7 @@ function drawPresets({busy, total, finished, now, share, done}) {
   const good = done.filter(item => item.filter).length;
   $('presetsTitle').textContent = busy ? t('Converting presets, {n} of {total}', {n: Math.min(finished + 1, total), total}) : count(good, '1 preset converted', '{n} presets converted');
   $('presetsBar').hidden = !busy; $('presetsBar').value = share;
-  $('presetsNote').textContent = busy ? now : good ? t('They are in My imports. The filters come close to Lightroom, but are not identical.') : '';
+  $('presetsNote').textContent = busy ? now : good ? t('They are in My imports. The filters come close to Lightroom, but are not identical.') + (S.lighting && !$('lighting').hidden ? ' ' + t('Lightroom ignores the D-Lighting of your photo. Turn it off at the top for the same brightness.') : '') : '';
   $('presetsList').replaceChildren(...[...done, ...P.bad].map(({name, left_out: left = [], error}) => {
     const row = document.createElement('li'), note = document.createElement('span');
     row.textContent = name; row.className = error ? 'bad' : '';
@@ -551,7 +559,7 @@ function languages({chosen, all}) {
 $('language').onchange = () => attempt(async () => {
   const now = await api('/api/language', {language: $('language').value}), chosen = $('category').value;
   await speak(now.current);
-  languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); exportLabel(); drawTiles(); queue(S.queue); $('matchName').value = '';
+  languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); nameLighting(); exportLabel(); drawTiles(); queue(S.queue); $('matchName').value = '';
   S.shots.forEach(shot => shot.lastChild.ariaLabel = t('Select {name}', {name: shot.title}));
 });
 $('search').oninput = $('category').onchange = filterList;
@@ -593,6 +601,7 @@ attempt(async () => {
   if (state.export.folder) { $('target').value = state.export.folder; $('exportForm').format.value = state.export.format; $('quality').value = state.export.quality; $('edge').value = state.export.edge || ''; }
   M.pictures = (await api('/api/match')).pictures;
   if (state.converting) attempt(watchPresets);
+  S.lighting = state.lighting; nameLighting();
   queue(state.queue); filterList(); chooseFilter(null); S.example = state.example; loadPhotos(state); engine(state.engine); layers();
   native?.postMessage({ready: true});
   if (native) addEventListener('contextmenu', event => { if (!event.target.matches('input')) event.preventDefault(); });

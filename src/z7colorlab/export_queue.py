@@ -19,7 +19,8 @@ from .previews import BACKGROUND, EngineSlots
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY, created REAL NOT NULL, filter_name TEXT NOT NULL, np3 BLOB,
-    strength REAL NOT NULL, format TEXT NOT NULL, quality INTEGER NOT NULL, edge INTEGER, folder TEXT NOT NULL
+    strength REAL NOT NULL, format TEXT NOT NULL, quality INTEGER NOT NULL, edge INTEGER, folder TEXT NOT NULL,
+    lighting INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS items (
     id INTEGER PRIMARY KEY, job INTEGER NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
@@ -39,6 +40,7 @@ class ExportOptions:
     quality: int = 95
     edge: Optional[int] = None
     strength: float = 1
+    lighting: bool = True
 
 
 def check_folder(folder: Path) -> Path:
@@ -66,6 +68,8 @@ class ExportQueue:
         self.notice = ""
         with self._db() as db:
             db.executescript(SCHEMA)
+            if "lighting" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:  # before version 1.2
+                db.execute("ALTER TABLE jobs ADD COLUMN lighting INTEGER NOT NULL DEFAULT 1")
             for row in db.execute("SELECT * FROM items WHERE status='running'").fetchall():
                 done = self._already_written(row)
                 db.execute("UPDATE items SET status=? WHERE id=?", ("done" if done else "pending", row["id"]))
@@ -105,8 +109,8 @@ class ExportQueue:
         folder.mkdir(parents=True, exist_ok=True)
         with self._wake, self._db() as db:
             job = db.execute(
-                "INSERT INTO jobs(created,filter_name,np3,strength,format,quality,edge,folder) VALUES(?,?,?,?,?,?,?,?)",
-                (time.time(), filter_name, np3, options.strength, options.format, options.quality, options.edge, str(folder)),
+                "INSERT INTO jobs(created,filter_name,np3,strength,format,quality,edge,folder,lighting) VALUES(?,?,?,?,?,?,?,?,?)",
+                (time.time(), filter_name, np3, options.strength, options.format, options.quality, options.edge, str(folder), options.lighting),
             ).lastrowid
             db.executemany("INSERT INTO items(job,source) VALUES(?,?)", [(job, str(p)) for p in dict.fromkeys(photos)])
         self.resume()
@@ -222,7 +226,7 @@ class ExportQueue:
 
     def _export(self, row: sqlite3.Row) -> None:
         source, folder = Path(row["source"]), Path(row["folder"])
-        pixels = develop(self.engine, source, row["np3"], row["strength"], row["edge"], lambda: self.slots.use(BACKGROUND))
+        pixels = develop(self.engine, source, row["np3"], row["strength"], row["edge"], lambda: self.slots.use(BACKGROUND), bool(row["lighting"]))
         temporary = folder / f".z7colorlab-{row['item']}.part"
         try:
             if row["format"] == "tiff":

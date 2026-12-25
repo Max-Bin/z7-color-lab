@@ -51,6 +51,7 @@ class PreviewCache:
     def __init__(self, folder: Path, engine: NikonEngine, slots: EngineSlots, limit: int = CACHE_BYTES):
         self.folder, self.engine, self.slots, self.limit = Path(folder), engine, slots, limit
         self.folder.mkdir(parents=True, exist_ok=True)
+        self.lighting = True  # whether Active D-Lighting counts
         self._guard = threading.Lock()
         self._busy: dict[str, list] = {}  # a lock and how many threads want it
         self._size: Optional[int] = None  # bytes in the cache, once counted
@@ -60,19 +61,20 @@ class PreviewCache:
         key = f"{photo}|{info.st_size}|{info.st_mtime_ns}|{kind}|{self.engine.status().version}"
         return self.folder / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".jpg")
 
-    def _render_path(self, photo: Path, np3: Optional[bytes], edge: int) -> Path:
-        return self._path(photo, f"{hashlib.sha256(np3).hexdigest() if np3 else 'base'}|{edge}")
+    def _render_path(self, photo: Path, np3: Optional[bytes], edge: int, lighting: bool) -> Path:
+        return self._path(photo, f"{hashlib.sha256(np3).hexdigest() if np3 else 'base'}|{edge}{'' if lighting else '|flat'}")
 
     def cached(self, photo: Path, np3: Optional[bytes], edge: int) -> Optional[Path]:
-        path = self._render_path(photo, np3, edge)
+        path = self._render_path(photo, np3, edge, self.lighting)
         return path if path.is_file() else None
 
     def image(self, photo: Path, np3: Optional[bytes], edge: int, priority: int = INTERACTIVE) -> Path:
-        path = self._render_path(photo, np3, edge)
+        lighting = self.lighting
+        path = self._render_path(photo, np3, edge, lighting)
         with self._once(path):
             if not path.is_file():
                 with self.slots.use(priority):
-                    pixels = develop(self.engine, photo, np3, edge=edge)
+                    pixels = develop(self.engine, photo, np3, edge=edge, lighting=lighting)
                 self._store(path, lambda target: save_jpeg(target, pixels, quality=92))
         os.utime(path)
         return path

@@ -36,7 +36,7 @@ from .library import FilterLibrary
 from .lightroom import SUFFIXES as PRESETS
 from .looks import NEUTRAL, LookTables
 from .match_desk import MatchDesk
-from .nikon_engine import NikonEngine, unique_path
+from .nikon_engine import NikonEngine, lighting_mark, unique_path
 from .picture_control import parse_picture_control
 from .preset_desk import PresetDesk
 from .previews import BACKGROUND, INTERACTIVE, EngineSlots, PreviewCache
@@ -112,12 +112,14 @@ class Studio:
         self._neutrals: list[Path] = []
         self._working: set = set()
         self._failed: set = set()
+        self._lit: dict[Path, bool] = {}  # photos taken with Active D-Lighting
         self._active = 0.0  # when the user last chose or looked for something
         self._small: dict[Path, Image.Image] = {}
         self._large: Optional[tuple[Path, Image.Image]] = None  # the photo on screen
         for _ in range(2):
             threading.Thread(target=self._prepare_ahead, daemon=True).start()
         self.settings = self._load_settings()
+        self.previews.lighting = bool(self.settings.get("lighting", True))
         self.system_language = system_language()
         if self.settings.get("folder"):
             try:
@@ -186,7 +188,7 @@ class Studio:
 
     def _match_render(self, photo: Path, np3: bytes):
         self._active = time.monotonic()
-        return develop(self.engine, photo, np3, edge=EDGE, slot=lambda: self.slots.use(MATCHING))
+        return develop(self.engine, photo, np3, edge=EDGE, slot=lambda: self.slots.use(MATCHING), lighting=self.previews.lighting)
 
     def _match_neutral(self, photo: Path) -> Image.Image:
         self._active = time.monotonic()
@@ -218,6 +220,7 @@ class Studio:
             "queue": self.queue.status(),
             "converting": self.presets.status()["busy"],
             "languages": self.languages(),
+            "lighting": self.previews.lighting,
             "example": self.example is not None,
         }
 
@@ -249,7 +252,22 @@ class Studio:
             ready = [i for i in visible if self.looks.available(self._recipe(i))]
         else:
             ready = []
-        return {"ready": ready}
+        return {"ready": ready, "lighting": self._has_lighting(photo)}
+
+    def _has_lighting(self, photo: Path) -> bool:
+        if photo not in self._lit:
+            self._lit[photo] = lighting_mark(photo) is not None
+        return self._lit[photo]
+
+    def use_lighting(self, on: bool) -> dict:
+        """Whether photos keep the Active D-Lighting they were taken with. Lightroom ignores it."""
+        self.previews.lighting = on
+        self._remember(lighting=on)
+        with self._wake:
+            self._failed.clear()
+            self._active = time.monotonic()
+            self._wake.notify_all()
+        return {"lighting": on}
 
     def look(self, photo_id: str, filter_id: str, edge: int) -> bytes:
         """An instant rendering from the filter's colour table."""
@@ -364,7 +382,7 @@ class Studio:
         filter_id = body.get("filter")
         name = self.library.get(filter_id).name if filter_id else LANGUAGES[self.language()]["Original"]
         options = ExportOptions(
-            folder, str(body["format"]), int(body["quality"]), int(body["edge"]) if body.get("edge") else None, float(body["strength"])
+            folder, str(body["format"]), int(body["quality"]), int(body["edge"]) if body.get("edge") else None, float(body["strength"]), self.previews.lighting
         )
         self.queue.add(photos, name, self._recipe(filter_id), options)
         self._remember(export={"folder": str(folder), "format": options.format, "quality": options.quality, "edge": options.edge})
@@ -621,6 +639,7 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 "/api/preview": lambda: studio.preview(body),
                 "/api/focus": lambda: studio.focus(body),
                 "/api/language": lambda: studio.choose_language(str(body["language"])),
+                "/api/lighting": lambda: studio.use_lighting(bool(body["on"])),
                 "/api/favorite": lambda: studio.favorite(body),
                 "/api/rename": lambda: studio.rename(body),
                 "/api/remove": lambda: studio.remove(body),

@@ -11,6 +11,7 @@ from unittest import mock
 from urllib.parse import quote
 
 from test_core import synthetic_flexible_np3
+from test_nikon_engine import lit_nef
 from test_presets import xmp
 from test_studio import FakeEngine
 from z7colorlab.studio import Studio, claim, clear_leftovers, make_server, open_window
@@ -116,6 +117,18 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.ask("/api/queue", {"action": "pause"}, {"Origin": "https://evil.example"})[0], 403)
         for path in ("/image/..%2f..%2fsupport%2fsettings.json", "/../studio.py", "/thumb/nope", "/image/x.jpg"):
             self.assertIn(self.ask(path)[0], (400, 404))
+
+    def test_d_lighting(self):
+        self.assertTrue(self.ask("/api/state")[1]["lighting"])
+        self.assertEqual(self.ask("/api/lighting", {"on": False}), (200, {"lighting": False}))
+        self.assertFalse(self.studio.previews.lighting)
+        self.assertFalse(json.loads((self.studio.support / "settings.json").read_text("utf-8"))["lighting"])
+        photos = self.dir / "lit"
+        photos.mkdir()
+        (photos / "1.NEF").write_bytes(lit_nef(65535))
+        (photos / "2.NEF").write_bytes(lit_nef(0))
+        listed = self.ask("/api/folder", {"path": str(photos)})[1]["photos"]
+        self.assertEqual([self.ask("/api/focus", {"photo": item["id"], "filters": []})[1]["lighting"] for item in listed], [True, False])
 
     def test_language(self):
         self.studio.system_language = "zh"

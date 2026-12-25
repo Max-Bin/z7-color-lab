@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import re
+import struct
 import sys
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from xml.sax.saxutils import unescape
 
 from test_core import synthetic_flexible_np3
 from z7colorlab import nikon_engine
-from z7colorlab.nikon_engine import EngineError, NikonEngine, build_sidecar, unique_path
+from z7colorlab.nikon_engine import EngineError, NikonEngine, build_sidecar, lighting_mark, unique_path
 
 FAKE = """#!{python}
 import pathlib, sys, time
@@ -19,9 +20,25 @@ job = dict(l.split("=", 1) for l in open(sys.argv[2], encoding="utf8").read().sp
 pathlib.Path({log!r}).write_text(open(sys.argv[2], encoding="utf8").read(), encoding="utf8")
 if mode == "hang": time.sleep(30)
 if mode == "silent": print("no license"); sys.exit(0)
-assert pathlib.Path(job["InputFile"]).read_bytes() == b"raw bytes"
+data = pathlib.Path(job["InputFile"]).read_bytes()
+pathlib.Path({log!r}).with_suffix(".nef").write_bytes(data)
+assert data == b"raw bytes" or data[:2] == b"II"
 pathlib.Path(job["OutputFile"]).write_bytes(b"II*\\0" + b"x" * 100)
 """
+
+
+def lit_nef(value, order="<"):
+    """The start of a NEF: main directory, EXIF, maker notes, and the Active D-Lighting setting in them."""
+    def directory(tag, content):
+        return struct.pack(order + "HHHI", 1, tag, 4, 1) + content + bytes(4)
+
+    def number(n):
+        return struct.pack(order + "I", n)
+
+    head = (b"II*\0" if order == "<" else b"MM\0*") + number(8)
+    notes = 8 + 18 + 18
+    maker = b"Nikon\0\2\x11\0\0" + head + directory(0x22, struct.pack(order + "HH", value, 0))
+    return head + directory(0x8769, number(26)) + directory(0x927C, number(notes)) + maker + b"pixels"
 
 
 class NikonEngineTests(unittest.TestCase):
@@ -58,6 +75,25 @@ class NikonEngineTests(unittest.TestCase):
         self.assertIn("ConvertWidth=1200", job)
         self.assertIn("DevelopColorMode=1", job)
         self.assertNotIn(f"InputFile={self.nef}", job)
+
+    def test_active_d_lighting_is_switched_off_in_a_copy_only(self):
+        for order in "<>":
+            for value in (0, 1, 7, 65535):
+                self.nef.write_bytes(lit_nef(value, order))
+                self.assertEqual(lighting_mark(self.nef) is not None, value > 0)
+        self.nef.write_bytes(lit_nef(65535))
+        self.engine().render(self.nef, None, self.out)
+        self.assertEqual(self.log.with_suffix(".nef").read_bytes(), lit_nef(65535))
+        self.engine().render(self.nef, None, self.out, lighting=False)
+        self.assertEqual(self.log.with_suffix(".nef").read_bytes(), lit_nef(0))
+        self.assertEqual(self.nef.read_bytes(), lit_nef(65535))
+
+    def test_files_without_that_setting(self):
+        whole = lit_nef(65535)
+        for data in (b"", b"II", b"raw bytes", whole[:30], whole[:60], whole.replace(b"Nikon", b"Canon"), b"II*\0" + b"\xff" * 90):
+            self.nef.write_bytes(data)
+            self.assertIsNone(lighting_mark(self.nef))
+        self.assertIsNone(lighting_mark(self.dir / "none.NEF"))
 
     def test_the_engine_starts_without_forking(self):
         # Forking hangs in the packaged app: numpy's threads and fork wait for each other.

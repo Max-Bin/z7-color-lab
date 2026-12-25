@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -30,8 +31,9 @@ class FakeEngine:
     def status(self):
         return EngineStatus(True, "1", "")
 
-    def render(self, nef, np3, output, width=None, **_):
+    def render(self, nef, np3, output, width=None, lighting=True, **_):
         self.calls.append((Path(nef).name, np3, width))
+        self.lighting = lighting
         if self.gate:
             self.gate.wait(10)
         time.sleep(self.delay)
@@ -142,6 +144,17 @@ class PreviewTests(Base):
         photo.write_bytes(b"raw edited")
         self.assertNotEqual(cache.image(photo, b"f", 1600), first)
 
+    def test_with_and_without_d_lighting_are_kept_apart(self):
+        [photo] = self.photos(1)
+        cache = PreviewCache(self.dir / "cache", FakeEngine(), EngineSlots())
+        lit = cache.image(photo, None, 100)
+        cache.lighting = False
+        self.assertIsNone(cache.cached(photo, None, 100))
+        self.assertNotEqual(cache.image(photo, None, 100), lit)
+        self.assertFalse(cache.engine.lighting)
+        cache.lighting = True
+        self.assertEqual(cache.cached(photo, None, 100), lit)
+
     def test_same_image_asked_twice_at_once_renders_once(self):
         engine, photo = FakeEngine(delay=0.1), self.photos(1)[0]
         cache = PreviewCache(self.dir / "cache", engine, EngineSlots())
@@ -212,6 +225,19 @@ class QueueTests(Base):
         self.assertEqual(self.names(), ["_DSC0_柔 光_80-2.jpg", "_DSC0_柔 光_80-3.jpg", "_DSC0_柔 光_80.jpg", "_DSC1_柔 光_80.jpg"])
         self.assertEqual((out / "_DSC0_柔 光_80.jpg").read_bytes(), b"mine")
         self.assertEqual(Image.open(out / "_DSC1_柔 光_80.jpg").getpixel((0, 0)), (140, 140, 140))
+
+    def test_d_lighting_is_kept_with_the_job_and_old_databases_are_updated(self):
+        database = self.dir / "old.sqlite3"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE jobs (id INTEGER PRIMARY KEY, created REAL NOT NULL, filter_name TEXT NOT NULL, np3 BLOB, "
+                       "strength REAL NOT NULL, format TEXT NOT NULL, quality INTEGER NOT NULL, edge INTEGER, folder TEXT NOT NULL)")
+        engine = FakeEngine()
+        for lighting in (True, False):
+            queue = ExportQueue(database, engine, EngineSlots())
+            self.addCleanup(queue.close)
+            queue.add(self.photos(1), "f", None, ExportOptions(self.dir / "out", lighting=lighting))
+            self.wait(queue)
+            self.assertEqual(engine.lighting, lighting)
 
     def test_one_bad_photo_does_not_stop_the_rest_and_can_be_retried(self):
         queue, photos = self.queue(), self.photos(3)

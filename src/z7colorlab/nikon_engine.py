@@ -13,6 +13,7 @@ import base64
 import os
 import plistlib
 import shutil
+import struct
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -86,6 +87,40 @@ def _copy(source: Path, target: Path) -> None:
         shutil.copyfile(source, target)
 
 
+def _entries(file, offset: int, base: int, order: str) -> dict[int, tuple[int, int]]:
+    """tag -> (value or offset, position of the value) of one directory in a NEF"""
+    file.seek(offset)
+    count = min(struct.unpack(order + "H", file.read(2))[0], 512)
+    data = file.read(12 * count)
+    found = {}
+    for index in range(count):
+        tag, _, _, value = struct.unpack_from(order + "HHII", data, 12 * index)
+        found[tag] = (value + base, offset + 2 + 12 * index + 8)
+    return found
+
+
+def lighting_mark(nef: Path) -> Optional[int]:
+    """Where a NEF says that Active D-Lighting was on; None if it was off or the camera has none."""
+    try:
+        with Path(nef).open("rb") as file:
+            order = {b"II": "<", b"MM": ">"}[file.read(2)]
+            file.seek(4)
+            main = _entries(file, struct.unpack(order + "I", file.read(4))[0], 0, order)
+            notes = _entries(file, main[0x8769][0], 0, order)[0x927C][0]
+            file.seek(notes)
+            if file.read(6) != b"Nikon\0":
+                return None
+            base = notes + 10
+            file.seek(base)
+            order = {b"II": "<", b"MM": ">"}[file.read(2)]
+            file.seek(base + 4)
+            position = _entries(file, base + struct.unpack(order + "I", file.read(4))[0], base, order)[0x22][1]
+            file.seek(position)
+            return position if any(file.read(2)) else None
+    except (OSError, KeyError, struct.error):
+        return None
+
+
 class NikonEngine:
     def __init__(self, executable: Path = SAVE_PROCESS):
         self.executable = Path(executable)
@@ -109,10 +144,12 @@ class NikonEngine:
         width: Optional[int] = None,
         color_mode: int = 0,
         timeout: float = 180,
+        lighting: bool = True,
     ) -> Path:
         """Develop ``nef`` to a 16-bit sRGB TIFF and return the path written.
 
-        ``width`` bounds the long edge; ``None`` keeps full size. The original
+        ``width`` bounds the long edge; ``None`` keeps full size. Without ``lighting``
+        the photo is developed as if Active D-Lighting had been off in the camera. The original
         NEF is only read, and an existing output is never replaced.
         """
         status = self.status()
@@ -136,6 +173,11 @@ class NikonEngine:
                 raise EngineError("Less than 2 GB of disk space is left")
             source, result, job = work / "input.NEF", work / "output.tif", work / "job.hyd"
             _copy(nef, source)
+            mark = None if lighting else lighting_mark(source)
+            if mark:
+                with source.open("r+b") as copy:
+                    copy.seek(mark)
+                    copy.write(bytes(2))
             lines = [f"InputFile={source}", f"OutputFile={result}"]
             if np3 is not None:
                 sidecar = work / "sidecar.nksc"
