@@ -56,6 +56,17 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(read_preset("c.xmp", xmp(neutral)).settings, {"Vibrance": 10})
         self.assertEqual(read_preset("c.xmp", xmp('crs:FillLight="20" crs:HighlightRecovery="30"')).settings, {"Shadows2012": 20, "Highlights2012": -30})
 
+    def test_hostile_files_are_answered_quickly(self):
+        started = time.monotonic()
+        for text in ("a" * 900_000, "settings = {" + "a " * 400_000, 'settings = {' + 'a = "' * 150_000, "settings = {" + "a = {1" * 120_000, "a = " + " " * 900_000):
+            with self.assertRaises(ValueError):
+                read_preset("a.lrtemplate", text.encode())
+        with self.assertRaises(ValueError):
+            read_preset("a.lrtemplate", bytes(2_000_000))
+        many = read_preset("a.xmp", xmp(children=curve("", *((i / 200, 255 - i / 200) for i in range(51_000)))))
+        self.assertLessEqual(len(many.settings["ToneCurvePV2012"]), 256)
+        self.assertLess(time.monotonic() - started, 20)
+
     def test_refuses_what_is_no_color_preset(self):
         for data in (b"", b"hello", xmp()[:-40], b"<x:xmpmeta><!DOCTYPE a [<!ENTITY b 'c'>]></x:xmpmeta>"):
             with self.assertRaisesRegex(ValueError, "not a Lightroom preset"):
@@ -167,9 +178,15 @@ class LibraryTests(Folder):
         with zipfile.ZipFile(output, "w") as archive:
             archive.writestr("../../evil.NP3", synthetic_flexible_np3("E"))
             archive.writestr("__MACOSX/._evil.NP3", b"x")
-            archive.writestr("big.NP3", bytes(2_000_000))
+            archive.writestr("big.NP3", bytes(2_000_000), zipfile.ZIP_DEFLATED)
+            archive.writestr("odd.NP3", synthetic_flexible_np3("O"), zipfile.ZIP_LZMA)
+            archive.writestr("broken.NP3", bytes(50_000), zipfile.ZIP_DEFLATED)
             archive.writestr("favorites.json", b"{")
-        [item], favorites = self.library.restore(output.getvalue())
+        data = bytearray(output.getvalue())
+        data[data.index(b"broken.NP3") + 12] ^= 0xFF
+        size = data.rindex(b"big.NP3") - 46 + 24  # let the list of contents claim a small file
+        data[size:size + 4] = (1000).to_bytes(4, "little")
+        [item], favorites = self.library.restore(bytes(data))
         self.assertEqual((item.path, favorites), (self.dir / "own" / IMPORTED / "evil.NP3", []))
         for data in (b"PK", b""):
             with self.assertRaisesRegex(ValueError, "cannot be read"):

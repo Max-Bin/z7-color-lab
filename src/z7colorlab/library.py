@@ -8,6 +8,7 @@ import re
 import subprocess
 import threading
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -172,11 +173,15 @@ class FilterLibrary:
         found, renamed, favorites = [], {}, []
         with archive:
             for entry in archive.infolist()[:_MOST_FILES]:
-                if entry.is_dir() or entry.file_size > (_LARGEST if entry.filename != _FAVORITES else 10 * _LARGEST):
+                largest = _LARGEST if entry.filename != _FAVORITES else 10 * _LARGEST
+                if entry.is_dir() or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                     continue
                 try:
-                    content = archive.read(entry)
-                except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, ValueError):  # damaged or with a password
+                    with archive.open(entry) as file:
+                        content = file.read(largest + 1)  # the size the ZIP file states may be wrong
+                    if len(content) > largest:
+                        continue
+                except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, ValueError):  # damaged or with a password
                     continue
                 if entry.filename == _FAVORITES:
                     try:

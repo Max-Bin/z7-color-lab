@@ -194,10 +194,10 @@ def _read_xmp(data: bytes) -> dict:
 def _read_template(text: str) -> dict:
     """The settings in a preset of Lightroom 7.2 or older, which is a small Lua table."""
     found: dict = {}
-    for name, items in re.findall(r"(\w+)\s*=\s*\{([\d\s,.+-]*)\}", text):
+    for name, items in re.findall(r"\b(\w{1,64})\s{0,9}=\s{0,9}\{([\d\s,.+-]{0,20000})\}", text):
         numbers = re.findall(r"[-+]?[\d.]+", items)
         found[name] = [f"{x}, {y}" for x, y in zip(numbers[::2], numbers[1::2])]
-    for name, quoted, plain in re.findall(r'(\w+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([-+\w.]+))\s*,', text):
+    for name, quoted, plain in re.findall(r'\b(\w{1,64})\s{0,9}=\s{0,9}(?:"((?:[^"\\]|\\.){0,1000})"|([-+\w.]{1,64}))\s{0,9},', text):
         found.setdefault(name, quoted or plain)
     if not re.search(r"\bsettings\s*=\s*\{", text):
         raise ValueError(_UNREADABLE)
@@ -220,8 +220,8 @@ def _curve(items) -> Optional[np.ndarray]:
     points = {}
     for item in items:
         x, _, y = str(item).partition(",")
-        points[min(255.0, max(0.0, _number(x)))] = min(255.0, max(0.0, _number(y)))
-    curve = np.array(sorted(points.items()))
+        points[round(min(255.0, max(0.0, _number(x))))] = min(255.0, max(0.0, _number(y)))
+    curve = np.array(sorted(points.items()), float)
     if len(curve) < 2 or np.allclose(curve[:, 0], curve[:, 1]) and curve[0, 0] == 0 and curve[-1, 0] == 255:
         return None
     if curve[0, 0] > 0:
@@ -232,6 +232,8 @@ def _curve(items) -> Optional[np.ndarray]:
 
 
 def read_preset(filename: str, data: bytes) -> Preset:
+    if filename.lower().endswith(".lrtemplate") and len(data) > 1_000_000:  # usually a few thousand bytes
+        raise ValueError(_UNREADABLE)
     found = _read_template(data.decode("utf-8", "replace")) if filename.lower().endswith(".lrtemplate") else _read_xmp(data)
     settings: dict = {name: _number(found[name]) for name in _NUMBERS if _number(found.get(name))}
     if not any(name.endswith("2012") for name in found):  # made before 2012, with other sliders and other starting points
