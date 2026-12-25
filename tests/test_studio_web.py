@@ -8,8 +8,10 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from test_core import synthetic_flexible_np3
+from test_presets import xmp
 from test_studio import FakeEngine
 from z7colorlab.studio import Studio, claim, clear_leftovers, make_server, open_window
 
@@ -65,12 +67,48 @@ class WebTests(unittest.TestCase):
         self.studio.queue.close()
         self.assertEqual([p.name for p in (self.dir / "out").iterdir()], ["a_Soft.jpg"])
 
+    def bring(self, name, data):
+        status, answer = self.ask("/api/import", data, {"X-File-Name": quote(name)})
+        return status, answer["filters"][0] if answer.get("filters") else answer
+
     def test_import(self):
-        status, item = self.ask("/api/import", synthetic_flexible_np3(), {"X-File-Name": "%E6%96%B0.NP3"})
-        self.assertEqual((status, item["name"], item["known"]), (200, "Soft", True))
-        status, item = self.ask("/api/import", synthetic_flexible_np3("NEW"), {"X-File-Name": "%E6%96%B0.NP3"})
-        self.assertEqual((status, item["name"], item["category"], item["known"]), (200, "新", "0-我导入的", False))
-        self.assertEqual(self.ask("/api/import", b"junk", {"X-File-Name": "x.NP3"})[0], 400)
+        status, item = self.bring("新.NP3", synthetic_flexible_np3())
+        self.assertEqual((status, item["name"], item["known"], item["own"]), (200, "Soft", True, False))
+        status, item = self.bring("新.NP3", synthetic_flexible_np3("NEW"))
+        self.assertEqual((status, item["name"], item["category"], item["known"], item["own"]), (200, "新", "0-我导入的", False, True))
+        self.assertEqual(self.bring("x.NP3", b"junk")[0], 400)
+
+    def test_import_presets(self):
+        self.assertEqual(self.bring("x.xmp", b"junk"), (400, {"error": "This is not a Lightroom preset"}))
+        self.assertTrue(self.bring("冷调.xmp", xmp('crs:Contrast2012="20"'))[1]["presets"]["busy"])
+        for _ in range(600):
+            status = self.ask("/api/presets")[1]
+            if not status["busy"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual(status["done"][0]["filter"]["category"], "0-我导入的")
+
+    def test_rename_save_back_up_and_restore(self):
+        _, item = self.bring("新.NP3", synthetic_flexible_np3("NEW"))
+        self.ask("/api/favorite", {"filter": item["id"], "on": True})
+        status, answer = self.ask("/api/rename", {"filter": item["id"], "name": "雨夜"})
+        renamed = answer["filter"]
+        self.assertEqual((status, renamed["name"], answer["favorites"]), (200, "雨夜", [renamed["id"]]))
+        folder = self.dir / "保存"
+        for kind, name in (("np3", "雨夜.NP3"), ("xmp", "雨夜.xmp"), ("np3", "雨夜 2.NP3")):
+            saved = self.ask("/api/save", {"kind": kind, "filter": renamed["id"], "folder": str(folder)})[1]["name"]
+            self.assertTrue((folder / saved).is_file())
+            self.assertEqual(Path(saved).suffix, Path(name).suffix)
+        self.assertEqual(len(list(folder.iterdir())), 3)
+        backup = folder / self.ask("/api/save", {"kind": "backup", "folder": str(folder)})[1]["name"]
+        with mock.patch("z7colorlab.library._move_to_trash", Path.unlink):
+            self.assertEqual(self.ask("/api/remove", {"filter": renamed["id"]}), (200, {"favorites": []}))
+        self.assertEqual(self.ask("/api/state")[1]["favorites"], [])
+        status, answer = self.ask("/api/import", backup.read_bytes(), {"X-File-Name": "b.zip"})
+        self.assertEqual(([f["name"] for f in answer["filters"]], answer["favorites"]), (["雨夜"], [renamed["id"]]))
+        [soft] = [f for f in self.ask("/api/state")[1]["filters"] if not f["own"]]
+        for path, body in (("/api/remove", {"filter": soft["id"]}), ("/api/rename", {"filter": soft["id"], "name": "x"}), ("/api/save", {"kind": "np3", "filter": soft["id"], "folder": "relative"}), ("/api/save", {"kind": "odd", "folder": str(folder)})):
+            self.assertEqual(self.ask(path, body)[0], 400)
 
     def test_other_sites_and_paths_are_refused(self):
         self.assertEqual(self.ask("/api/state", headers={"Host": "evil.example"})[0], 403)

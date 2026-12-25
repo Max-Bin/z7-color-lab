@@ -16,10 +16,10 @@ let download = releases.appendingPathComponent("download/Z7-Color-Lab-Intel.dmg"
 /// Menu words. English is the key; add a language by adding a table.
 let words: [String: [String: String]] = ["zh": [
     "About Z7 Color Lab": "关于 Z7 Color Lab", "Check for Updates…": "检查更新…", "Hide Z7 Color Lab": "隐藏 Z7 Color Lab", "Hide Others": "隐藏其他",
-    "Show All": "全部显示", "Quit Z7 Color Lab": "退出 Z7 Color Lab", "File": "文件", "Open Folder…": "打开文件夹…", "Reload Folder": "重新载入文件夹", "Import NP3…": "导入 NP3…", "Make a Filter from Pictures…": "用照片仿色…", "Choose pictures": "选择照片", "Add": "添加",
+    "Show All": "全部显示", "Quit Z7 Color Lab": "退出 Z7 Color Lab", "File": "文件", "Open Folder…": "打开文件夹…", "Reload Folder": "重新载入文件夹", "Import Filters…": "导入滤镜…", "Make a Filter from Pictures…": "用照片仿色…", "Choose pictures": "选择照片", "Add": "添加",
     "Export…": "导出…", "Edit": "编辑", "Undo": "撤销", "Redo": "重做", "Cut": "剪切", "Copy": "拷贝", "Paste": "粘贴", "Select All": "全选",
     "View": "显示", "Enter Full Screen": "进入全屏幕", "Window": "窗口", "Minimize": "最小化", "Zoom": "缩放", "Help": "帮助", "Z7 Color Lab Website": "Z7 Color Lab 网站",
-    "Choose a photo folder": "选择照片文件夹", "Choose where to export": "选择导出到哪里", "Choose": "选择",
+    "Choose a photo folder": "选择照片文件夹", "Choose where to export": "选择导出到哪里", "Choose where to save": "选择保存到哪里", "Choose": "选择",
     "Photos are still being exported": "照片还在导出",
     "If you quit now, the remaining photos will be waiting the next time you open Z7 Color Lab.": "如果现在退出，剩下的照片会在下次打开 Z7 Color Lab 时等你继续。",
     "You have the latest version": "已经是最新版本", "Version %@ is available": "有新版本 %@", "You have version %@.": "当前版本是 %@。",
@@ -29,6 +29,9 @@ let words: [String: [String: String]] = ["zh": [
 ]]
 var language = Locale.preferredLanguages.lazy.map { String($0.prefix(2)) }.first { $0 == "en" || words[$0] != nil } ?? "en"
 func t(_ text: String) -> String { words[language]?[text] ?? text }
+
+/// NP3 files, Lightroom presets and backups.
+let filterKinds = ["np3", "xmp", "lrtemplate", "zip"]
 
 func isPicture(_ url: URL) -> Bool {
     let kind = url.pathExtension.lowercased()
@@ -41,7 +44,7 @@ final class DropView: WKWebView {
 
     private func files(_ info: NSDraggingInfo) -> [URL] {
         let found = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        return found.filter { $0.hasDirectoryPath || ["nef", "np3"].contains($0.pathExtension.lowercased()) || isPicture($0) }
+        return found.filter { $0.hasDirectoryPath || (["nef"] + filterKinds).contains($0.pathExtension.lowercased()) || isPicture($0) }
     }
     private func highlight(_ on: Bool) {
         evaluateJavaScript("document.body.classList.toggle('dropping', \(on))")
@@ -179,7 +182,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     func webView(_: WKWebView, runOpenPanelWith options: WKOpenPanelParameters, initiatedByFrame _: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = options.allowsMultipleSelection
-        if let np3 = UTType(filenameExtension: "np3") { panel.allowedContentTypes = [np3] }
+        panel.allowedContentTypes = (filterKinds + ["dng"]).compactMap { UTType(filenameExtension: $0) }
         panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
     }
 
@@ -215,8 +218,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.canCreateDirectories = kind == "export"
-        panel.message = t(kind == "export" ? "Choose where to export" : "Choose a photo folder")
+        panel.canCreateDirectories = kind != "photos"
+        panel.message = t(["export": "Choose where to export", "save": "Choose where to save"][kind] ?? "Choose a photo folder")
         panel.prompt = t("Choose")
         let answer = await panel.beginSheetModal(for: window)
         return (answer == .OK ? panel.url?.path : nil, nil)
@@ -230,7 +233,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
 
     func open(_ urls: [URL]) {
         guard ready else { waiting += urls; return }
-        let filters = urls.filter { $0.pathExtension.lowercased() == "np3" }.compactMap { url in
+        let filters = urls.filter { filterKinds.contains($0.pathExtension.lowercased()) }.compactMap { url in
             (try? Data(contentsOf: url)).map { ["name": url.lastPathComponent, "data": $0.base64EncodedString()] }
         }
         if !filters.isEmpty { call("dropFilters(files)", ["files": filters]) }
@@ -263,7 +266,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             item("Hide Z7 Color Lab", #selector(NSApplication.hide(_:)), "h"), item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))), .separator(), item("Quit Z7 Color Lab", #selector(NSApplication.terminate(_:)), "q"),
         ])
-        _ = menu("File", [item("Open Folder…", #selector(openFolder), "o"), item("Reload Folder", #selector(reloadFolder), "r"), .separator(), item("Import NP3…", #selector(importFilters), "i"), item("Make a Filter from Pictures…", #selector(makeFilter), "m", [.command, .shift]), .separator(), item("Export…", #selector(export), "e")])
+        _ = menu("File", [item("Open Folder…", #selector(openFolder), "o"), item("Reload Folder", #selector(reloadFolder), "r"), .separator(), item("Import Filters…", #selector(importFilters), "i"), item("Make a Filter from Pictures…", #selector(makeFilter), "m", [.command, .shift]), .separator(), item("Export…", #selector(export), "e")])
         _ = menu("Edit", [
             item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", [.command, .shift]), .separator(), item("Cut", #selector(NSText.cut(_:)), "x"),
             item("Copy", #selector(NSText.copy(_:)), "c"), item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(selectEverything), "a"),

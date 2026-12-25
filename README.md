@@ -16,10 +16,12 @@ This app uses only NX Studio's rendering engine and brings its own interface and
 - **See a filter the moment you click it.** Each filter is measured once on a synthetic color chart and turned into a color table, which then gives instant previews on any photo. When you pause, the preview is replaced by an exact render from Nikon's engine.
 - **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
 - **Make a filter from pictures.** Add 1 to 10 pictures whose look you like, in any common format (JPEG, PNG, HEIC, WebP, AVIF, TIFF, RAW), and get an NP3 file with a similar style. Or add photos you have edited in Lightroom: each is compared with its NEF, even if it was cropped or straightened, and the filter comes very close.
+- **Lightroom presets, both ways.** Import `.xmp`, `.lrtemplate` and `.dng` presets and get NP3 filters, or save any Flexible Color filter as a Lightroom / Camera Raw preset. The result is close, not identical: Lightroom's sliders were imitated from measurements, best for exposure, contrast, highlights, shadows, whites, blacks, clarity, dehaze, vibrance and saturation, while curves, color mixer, color grading and black and white are approximations that have not been measured. White balance, camera profiles, masks, grain and vignettes are not carried over; the app lists what was left out of each preset.
+- **Your own filters, in order.** Rename them, move them to the Trash, save them as files, and back all of them up with your favorites into one ZIP that can be imported again.
 - **Adjustable strength**, updated live as you drag.
 - **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos. The Mac stays awake until the export is done.
 - **English and Simplified Chinese.** The app follows the system language and can be switched at any time.
-- **2013 filters included**, with search, favorites and import of your own NP3 files. 1685 of them work on the computer; 328 are in an older format for in-camera use. 1247 were computer-generated from film data and are untested.
+- **2030 filters included**, with search, favorites and import of your own NP3 files. 1702 of them work on the computer; 328 are in an older format for in-camera use. 1247 were computer-generated from film data and are untested.
 - **Your photos stay on your computer.** NEF files are only read, and existing files are never overwritten.
 
 ## Requirements

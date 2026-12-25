@@ -2,7 +2,7 @@
 
 English | [简体中文](LICENSES.zh-CN.md)
 
-**These filters are not the work of this project and are not covered by its MIT license.** They belong to their respective authors and rights holders. Nikon Imaging Cloud recipes belong to Nikon and the credited photographers. They are collected here for personal study and use. Do not sell them or use them commercially, and respect the licenses listed below.
+**Apart from the one in `3-独立创作者/Z7 Color Lab`, these filters are not the work of this project and are not covered by its MIT license.** They belong to their respective authors and rights holders. Nikon Imaging Cloud recipes belong to Nikon and the credited photographers. They are collected here for personal study and use. Do not sell them or use them commercially, and respect the licenses listed below.
 
 - The source and original path of every file is in [`目录.csv`](目录.csv) (index). For official recipes, the author's name follows the underscore in the file name.
 - "Not stated" means the source declares no license, so all rights are reserved by default.
@@ -21,6 +21,7 @@ English | [简体中文](LICENSES.zh-CN.md)
 | [ZRelay pack v8](https://z.301055.xyz/help/) | GeekmanLAB | 31 | Not stated |
 | [baigeili341-dev/Nikon_filmlike_looks](https://github.com/baigeili341-dev/Nikon_filmlike_looks) | baigeili341-dev | 29 | CC BY-SA 4.0 (spektrafilm, Andrea Volpato) |
 | [Leme34/FujiKon](https://github.com/Leme34/FujiKon) | Leme34 | 12 | Not stated |
+| [x1aomuchong/nikon-film-presets](https://github.com/x1aomuchong/nikon-film-presets) | x1aomuchong | 16 | MIT |
 | [LameGz/pictune](https://github.com/LameGz/pictune) | LameGz | 9 | MIT (the author notes that bundled filter packs keep their upstream terms) |
 | [dyno-nexsoft/Custom-Picture-Control](https://github.com/dyno-nexsoft/Custom-Picture-Control) | dyno-nexsoft | 9 | Not stated |
 | [justinthevoid/recipe](https://github.com/justinthevoid/recipe) | justinthevoid | 9 | MIT |
@@ -34,6 +35,7 @@ English | [简体中文](LICENSES.zh-CN.md)
 | [fistulareffigy/Nikon-NP3-NCP-TOOL](https://github.com/fistulareffigy/Nikon-NP3-NCP-TOOL) | fistulareffigy | 1 | MIT |
 | [noobsaibot666/nikon_cps_generator-converter](https://github.com/noobsaibot666/nikon_cps_generator-converter) | noobsaibot666 | 1 | Not stated |
 | [tokim25/spektrafilm-camera-emulations](https://github.com/tokim25/spektrafilm-camera-emulations) | tokim25 | 1 | Not stated |
+| [Z7 Color Lab](https://github.com/Max-Bin/z7-color-lab) | this project | 1 | MIT |
 
 "Files" counts each file once, under the repository it was taken from. The same filter may also exist in other repositories; see the last column of `目录.csv`.
 Licenses were checked on 2026-12-24. Full texts: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
@@ -46,5 +48,6 @@ Licenses were checked on 2026-12-24. Full texts: [CC BY-NC-SA 4.0](https://creat
 - justinthevoid/recipe: Copyright (c) 2026 Justin Hogan
 - jw-star/nikonCloud: Copyright (c) 2026 jw-star
 - unclemate/nikon-df-recipe: Copyright (c) 2026 unclemate
+- x1aomuchong/nikon-film-presets: Copyright (c) 2026 Xiao MuChen
 
 These files are used under the MIT license, whose text is the same as in this repository's [`LICENSE`](../LICENSE).

@@ -2,7 +2,7 @@
 
 [English](LICENSES.md) | 简体中文
 
-**这些滤镜不是本项目的作品，也不在本项目的 MIT 许可范围内。** 版权归各自的原作者和权利人所有。
+**除了 `3-独立创作者/Z7 Color Lab` 里的一款，这些滤镜都不是本项目的作品，也不在本项目的 MIT 许可范围内。** 版权归各自的原作者和权利人所有。
 尼康云创（Nikon Imaging Cloud）的配方版权归尼康和署名的摄影师。这里汇集它们是为了个人学习和使用，
 不得用于商业用途或转售；请尊重下表列出的许可。
 
@@ -23,6 +23,7 @@
 | [ZRelay 整合包 v8](https://z.301055.xyz/help/) | GeekmanLAB | 31 | 未注明 |
 | [baigeili341-dev/Nikon_filmlike_looks](https://github.com/baigeili341-dev/Nikon_filmlike_looks) | baigeili341-dev | 29 | CC BY-SA 4.0（spektrafilm，Andrea Volpato） |
 | [Leme34/FujiKon](https://github.com/Leme34/FujiKon) | Leme34 | 12 | 未注明 |
+| [x1aomuchong/nikon-film-presets](https://github.com/x1aomuchong/nikon-film-presets) | x1aomuchong | 16 | MIT |
 | [LameGz/pictune](https://github.com/LameGz/pictune) | LameGz | 9 | MIT（作者注明内置滤镜包另有上游许可） |
 | [dyno-nexsoft/Custom-Picture-Control](https://github.com/dyno-nexsoft/Custom-Picture-Control) | dyno-nexsoft | 9 | 未注明 |
 | [justinthevoid/recipe](https://github.com/justinthevoid/recipe) | justinthevoid | 9 | MIT |
@@ -36,6 +37,7 @@
 | [fistulareffigy/Nikon-NP3-NCP-TOOL](https://github.com/fistulareffigy/Nikon-NP3-NCP-TOOL) | fistulareffigy | 1 | MIT |
 | [noobsaibot666/nikon_cps_generator-converter](https://github.com/noobsaibot666/nikon_cps_generator-converter) | noobsaibot666 | 1 | 未注明 |
 | [tokim25/spektrafilm-camera-emulations](https://github.com/tokim25/spektrafilm-camera-emulations) | tokim25 | 1 | 未注明 |
+| [Z7 Color Lab](https://github.com/Max-Bin/z7-color-lab) | 本项目 | 1 | MIT |
 
 “文件数”按实际取用的仓库统计；同一款滤镜可能也出现在其他仓库里，见 `目录.csv` 最后一列。
 许可查询日期：2026-12-24。CC BY-NC-SA 4.0 全文：<https://creativecommons.org/licenses/by-nc-sa/4.0/>，CC BY-SA 4.0 全文：<https://creativecommons.org/licenses/by-sa/4.0/>。
@@ -48,5 +50,6 @@
 - justinthevoid/recipe：Copyright (c) 2026 Justin Hogan
 - jw-star/nikonCloud：Copyright (c) 2026 jw-star
 - unclemate/nikon-df-recipe：Copyright (c) 2026 unclemate
+- x1aomuchong/nikon-film-presets：Copyright (c) 2026 Xiao MuChen
 
 这些文件按 MIT 许可使用，许可正文与本仓库 [`LICENSE`](../LICENSE) 相同。

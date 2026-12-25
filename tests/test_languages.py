@@ -6,7 +6,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "z7colorlab"
 WEB = SOURCE / "studio_web"
-SPOKEN = ("studio.py", "library.py", "export_queue.py", "nikon_engine.py", "develop.py", "matching.py", "match_desk.py")
+SPOKEN = ("studio.py", "library.py", "export_queue.py", "nikon_engine.py", "develop.py", "matching.py", "match_desk.py", "lightroom.py", "preset_desk.py")
 
 
 class Page(HTMLParser):

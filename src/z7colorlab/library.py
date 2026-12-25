@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import hashlib
+import io
+import json
 import re
+import subprocess
 import threading
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -14,6 +18,18 @@ from .picture_control import PictureControlError, parse_picture_control
 
 IMPORTED, MATCHED = "0-我导入的", "0-我仿的色"  # the page shows folder names in the user's language
 _SUFFIXES = {".np3", ".ncp", ".np2"}
+_FAVORITES = "favorites.json"
+_MOST_FILES, _LARGEST = 20_000, 100_000  # in a backup; a filter has about a thousand bytes
+
+
+def _move_to_trash(path: Path) -> None:
+    done = subprocess.run(["/usr/bin/trash", "-s", str(path)], capture_output=True, close_fds=False)
+    if done.returncode or path.exists():
+        raise ValueError("The filter could not be moved to the Trash")
+
+
+def _clean(name: str) -> str:
+    return re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", name).strip(". ")[:80]
 
 
 @dataclass(frozen=True)
@@ -25,9 +41,10 @@ class Filter:
     path: Path
     usable: bool
     data: bytes = field(repr=False)
+    own: bool = False  # the user's, not part of the app
 
     def public(self) -> dict:
-        return {"id": self.id, "name": self.name, "category": self.category, "group": self.group}
+        return {"id": self.id, "name": self.name, "category": self.category, "group": self.group, "own": self.own}
 
 
 def _is_flexible(data: bytes) -> bool:
@@ -42,6 +59,7 @@ class FilterLibrary:
         """``own`` keeps what the user imports, outside the library that comes with the app."""
         self.root, self.own = Path(root), Path(own or root)
         self._lock = threading.Lock()
+        self._changes = threading.RLock()  # one change to the files at a time
         self._filters: dict[str, Filter] = {}
         self.refresh()
 
@@ -56,6 +74,7 @@ class FilterLibrary:
             path,
             _is_flexible(data),
             data,
+            path.is_relative_to(self.own) and parts[0] in (IMPORTED, MATCHED),
         )
 
     def refresh(self) -> None:
@@ -89,13 +108,89 @@ class FilterLibrary:
         known = next((item for item in self.entries() if item.data == data), None)
         if known:
             return known
-        stem = re.sub(r'[\x00-\x1f/\\:*?"<>|]', "_", Path(filename).stem).strip(". ")[:80] or "Untitled"
-        folder = self.own / category
-        folder.mkdir(parents=True, exist_ok=True)
-        path = unique_path(folder / f"{stem}.NP3")
-        with path.open("xb") as stream:
-            stream.write(data)
+        with self._changes:
+            folder = self.own / category
+            folder.mkdir(parents=True, exist_ok=True)
+            path = unique_path(folder / f"{_clean(Path(filename).stem) or 'Untitled'}.NP3")
+            with path.open("xb") as stream:
+                stream.write(data)
+            return self._keep(path)
+
+    def _keep(self, path: Path) -> Filter:
         item = self._describe(path)
         with self._lock:
             self._filters[item.id] = item
         return item
+
+    def _own(self, filter_id: str) -> Filter:
+        item = self.get(filter_id)
+        if not item.own:
+            raise ValueError("Filters that came with the app cannot be changed")
+        return item
+
+    def rename(self, filter_id: str, name: str) -> Filter:
+        """The renamed filter, which has another id."""
+        with self._changes:
+            item, stem = self._own(filter_id), _clean(name)
+            if not stem:
+                raise ValueError("Enter a name")
+            if stem == item.name:
+                return item
+            same = stem.lower() == item.name.lower()  # only the case differs, so the "other" file is this one
+            path = item.path.with_name(f"{stem}{item.path.suffix}") if same else unique_path(item.path.with_name(f"{stem}{item.path.suffix}"))
+            item.path.rename(path)
+            with self._lock:
+                self._filters.pop(filter_id, None)
+            return self._keep(path)
+
+    def remove(self, filter_id: str) -> None:
+        with self._changes:
+            _move_to_trash(self._own(filter_id).path)
+            with self._lock:
+                self._filters.pop(filter_id, None)
+
+    def backup(self, folder: Path, name: str, favorites: list[str]) -> Path:
+        """Everything the user added, and the favorites, in one ZIP file."""
+        with self._lock:
+            kept = [item for item in self._filters.values() if item.own]
+        path = unique_path(folder / name)
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for item in kept:
+                archive.writestr(f"{item.category}/{item.path.name}", item.data)
+            archive.writestr(_FAVORITES, json.dumps(favorites))
+        with path.open("xb") as stream:
+            stream.write(output.getvalue())
+        return path
+
+    def restore(self, data: bytes) -> tuple[list[Filter], list[str]]:
+        """Filters from a backup, or any ZIP file with NP3 files, and the favorites it lists."""
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile:
+            raise ValueError("This ZIP file cannot be read") from None
+        found, renamed, favorites = [], {}, []
+        with archive:
+            for entry in archive.infolist()[:_MOST_FILES]:
+                if entry.is_dir() or entry.file_size > (_LARGEST if entry.filename != _FAVORITES else 10 * _LARGEST):
+                    continue
+                try:
+                    content = archive.read(entry)
+                except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError, ValueError):  # damaged or with a password
+                    continue
+                if entry.filename == _FAVORITES:
+                    try:
+                        listed = json.loads(content)
+                    except ValueError:
+                        continue
+                    favorites = [str(item) for item in listed] if isinstance(listed, list) else []
+                    continue
+                *_, folder, filename = ("", *entry.filename.split("/"))
+                if not filename.lower().endswith(".np3") or filename.startswith("._") or not _is_flexible(content):
+                    continue
+                item = self.add(filename, content, folder if folder in (IMPORTED, MATCHED) else IMPORTED)
+                found.append(item)
+                renamed[hashlib.sha1(entry.filename.encode()).hexdigest()[:12]] = item.id
+        if not found and not favorites:
+            raise ValueError("There are no Flexible Color NP3 files in this ZIP file")
+        return found, [renamed.get(item, item) for item in favorites]

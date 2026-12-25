@@ -180,10 +180,10 @@ class FormatTests(unittest.TestCase):
         report = validate_acr_xmp(first)
         self.assertEqual(first, second)
         self.assertTrue(report["ok"])
-        self.assertEqual(report["curve_points"], 256)
+        self.assertEqual(report["curve_points"], 16)
         self.assertEqual(report["camera_profile"], "Camera Standard")
         self.assertIn(b'crs:ToneCurveName2012="Custom"', first)
-        self.assertIn(b'crs:CameraModelRestriction="NIKON Z 5"', first)
+        self.assertIn(b'crs:CameraModelRestriction=""', first)
 
 
 class PredictionTests(unittest.TestCase):

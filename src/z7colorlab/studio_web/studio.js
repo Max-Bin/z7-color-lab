@@ -126,7 +126,7 @@ function nameFilter() {
   const id = S.filter;
   const filter = S.filters.find(f => f.id === id);
   $('filterName').textContent = label(filter).name; $('filterFrom').textContent = label(filter).from;
-  $('star').hidden = !filter; $('star').ariaPressed = S.stars.has(id);
+  $('star').hidden = !filter; $('more').hidden = !filter && !S.filters.some(f => f.own); $('star').ariaPressed = S.stars.has(id);
   $('dial').classList.toggle('off', !filter); $('strength').disabled = !filter;
 }
 
@@ -329,16 +329,116 @@ function engine({available}) {
 $('welcome').onsubmit = event => { event.preventDefault(); openPath($('path').value.trim()); };
 $('import').onchange = () => addFilters([...$('import').files]);
 const addFilters = files => attempt(async () => {
-  let last;
+  let last, presets = 0; const bad = [];
   for (const file of files) {
     const response = await fetch('/api/import', {method: 'POST', body: file, headers: {'X-File-Name': encodeURIComponent(file.name)}}), data = await response.json();
-    if (!response.ok) { toast(file.name + t(': ') + told(data.error)); continue; }
-    if (data.known) toast(t('Already in the library: {name}', {name: label(data).name})); else S.filters.unshift(data);
-    last = data;
+    if (!response.ok) { bad.push({name: file.name, error: data.error}); continue; }
+    if (data.presets) { presets++; continue; }
+    S.stars = new Set(data.favorites);
+    for (const filter of data.filters) if (!filter.known) S.filters.unshift(filter);
+    last = data.filters.at(-1) ?? last;
+    if (data.filters.length === 1 && last.known) toast(t('Already in the library: {name}', {name: label(last).name}));
+    if (data.filters.length > 1) toast(count(data.filters.length, '1 filter imported', '{n} filters imported'));
   }
   $('import').value = '';
-  if (last) { categories(); $('category').value = last.category; $('search').value = ''; filterList(); chooseFilter(last.id); }
+  if (last) { categories(); reveal(last); }
+  if (presets) { P.bad = bad; P.shown = 0; $('presets').open || document.querySelector('dialog[open]') || $('presets').showModal(); await watchPresets(); }
+  else if (bad.length) toast(bad.length === 1 ? bad[0].name + t(': ') + told(bad[0].error) : count(bad.length, '1 file could not be imported', '{n} files could not be imported'));
 });
+function reveal(filter) {
+  $('category').value = filter.category; $('search').value = ''; filterList(); chooseFilter(filter.id);
+}
+/* Lightroom presets are converted one after another; every result says what a filter cannot carry over. */
+const P = {bad: [], shown: 0, watching: false};
+const LEFT_OUT = {'camera profile': () => t('camera profile'), 'white balance': () => t('white balance'), masks: () => t('masks'), grain: () => t('grain'), vignette: () => t('vignette')};
+async function watchPresets() {
+  if (P.watching) return;
+  P.watching = true;
+  try {
+    for (;;) {
+      const status = await api('/api/presets');
+      for (const {filter} of status.done.slice(P.shown)) if (filter && !S.filters.some(f => f.id === filter.id)) S.filters.unshift(filter);
+      if (status.done.length > P.shown) { const chosen = $('category').value; categories(); $('category').value = chosen; filterCount(); }
+      P.shown = status.done.length; P.last = status.done.findLast(item => item.filter)?.filter;
+      drawPresets(status);
+      if (!status.busy) {
+        if (!$('presets').open && status.finished) toast(count(status.done.filter(item => item.filter).length, '1 preset converted', '{n} presets converted'));
+        return;
+      }
+      await new Promise(done => setTimeout(done, 500));
+    }
+  } finally { P.watching = false; }
+}
+function drawPresets({busy, total, finished, now, share, done}) {
+  const good = done.filter(item => item.filter).length;
+  $('presetsTitle').textContent = busy ? t('Converting presets, {n} of {total}', {n: Math.min(finished + 1, total), total}) : count(good, '1 preset converted', '{n} presets converted');
+  $('presetsBar').hidden = !busy; $('presetsBar').value = share;
+  $('presetsNote').textContent = busy ? now : good ? t('They are in My imports. The filters come close to Lightroom, but are not identical.') : '';
+  $('presetsList').replaceChildren(...[...done, ...P.bad].map(({name, left_out: left = [], error}) => {
+    const row = document.createElement('li'), note = document.createElement('span');
+    row.textContent = name; row.className = error ? 'bad' : '';
+    note.textContent = error ? told(error) : left.length ? t('Not carried over: {names}', {names: left.map(item => LEFT_OUT[item]()).join(t(', '))}) : '';
+    if (note.textContent) row.append(note);
+    return row;
+  }));
+  $('stopPresets').hidden = !busy; $('hidePresets').textContent = busy ? t('Continue in background') : t('Close'); $('showPresets').hidden = busy || !P.last;
+}
+$('stopPresets').onclick = () => attempt(() => api('/api/presets/cancel', {}));
+$('hidePresets').onclick = () => $('presets').close();
+$('showPresets').onclick = () => { $('presets').close(); reveal(P.last); };
+
+/* What can be done with the chosen filter. */
+$('actions').onbeforetoggle = event => {
+  const open = event.newState === 'open', filter = S.filters.find(f => f.id === S.filter);
+  $('more').ariaExpanded = open;
+  if (!open) return;
+  for (const button of $('actions').children) button.hidden = button.dataset.do === 'backup' ? !S.filters.some(f => f.own) : !filter || ['rename', 'remove'].includes(button.dataset.do) && !filter.own;
+  const box = $('more').getBoundingClientRect();
+  $('actions').style.right = Math.max(8, innerWidth - box.right) + 'px'; $('actions').style.bottom = innerHeight - box.top + 6 + 'px';
+};
+$('actions').ontoggle = event => { if (event.newState === 'open') $('actions').querySelector('button:not([hidden])')?.focus(); };
+$('actions').onkeydown = event => {
+  const step = {ArrowDown: 1, ArrowUp: -1}[event.key];
+  if (!step) return;
+  event.preventDefault(); event.stopPropagation();
+  const items = [...$('actions').querySelectorAll('button:not([hidden])')];
+  items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+};
+$('actions').onclick = event => {
+  const action = event.target.dataset.do, filter = S.filters.find(f => f.id === S.filter);
+  if (!action) return;
+  $('actions').hidePopover();
+  if (action === 'rename') { $('newName').value = filter.name; $('renameError').textContent = ''; $('rename').showModal(); $('newName').select(); }
+  else if (action === 'remove') attempt(async () => {
+    const at = S.shown.findIndex(f => f?.id === filter.id);
+    S.stars = new Set((await api('/api/remove', {filter: filter.id})).favorites);
+    S.filters = S.filters.filter(f => f.id !== filter.id);
+    refilter(); chooseFilter(S.shown[Math.min(at, S.shown.length - 1)]?.id ?? null);
+    toast(t('“{name}” is in the Trash', {name: label(filter).name}));
+  });
+  else attempt(async () => {
+    const folder = native ? await native.postMessage({pick: 'save'}) : (await api('/api/pick', {kind: 'save'})).folder;
+    if (!folder) return;
+    const saved = await api('/api/save', {kind: action, folder, filter: filter?.id});
+    toast(t('Saved “{name}” in {folder}', saved));
+  });
+};
+/* The list again after a change, in the same folder and place. */
+function refilter() {
+  const chosen = $('category').value, top = $('tiles').scrollTop;
+  categories(); $('category').value = chosen; if (!$('category').value) $('category').value = '';
+  filterList(); $('tiles').scrollTop = top; drawTiles();
+}
+$('closeRename').onclick = () => $('rename').close();
+$('renameForm').onsubmit = async event => {
+  event.preventDefault(); $('renameError').textContent = '';
+  try {
+    const old = S.filter, {filter, favorites} = await api('/api/rename', {filter: old, name: $('newName').value});
+    S.filters = S.filters.map(f => f.id === old ? filter : f); S.stars = new Set(favorites);
+    if (S.tiles[old]) delete S.tiles[old];
+    $('rename').close(); refilter(); chooseFilter(filter.id);
+  } catch (error) { $('renameError').textContent = told(error.message); }
+};
 /* Making a filter from pictures. "style" pictures can come from anywhere; "pairs" are compared with their NEFs. */
 const M = {pictures: [], adding: 0, state: 'idle'};
 const matchKind = () => $('matchForm').kind.value;
@@ -492,6 +592,7 @@ attempt(async () => {
   $('category').value = [...$('category').options].map(o => o.value).find(v => v.startsWith('1-')) || '';
   if (state.export.folder) { $('target').value = state.export.folder; $('exportForm').format.value = state.export.format; $('quality').value = state.export.quality; $('edge').value = state.export.edge || ''; }
   M.pictures = (await api('/api/match')).pictures;
+  if (state.converting) attempt(watchPresets);
   queue(state.queue); filterList(); chooseFilter(null); S.example = state.example; loadPhotos(state); engine(state.engine); layers();
   native?.postMessage({ready: true});
   if (native) addEventListener('contextmenu', event => { if (!event.target.matches('input')) event.preventDefault(); });

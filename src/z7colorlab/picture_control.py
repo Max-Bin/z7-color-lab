@@ -177,7 +177,7 @@ def _parse_flexible(data: bytes, **common) -> FlexibleProfile:
         )
 
     grading: Dict[str, ColorGradeBand] = {}
-    for name, offset in (("highlights", 0x170), ("midtones", 0x174), ("shadows", 0x178)):
+    for name, offset in (("shadows", 0x170), ("midtones", 0x174), ("highlights", 0x178)):  # as the engine applies them
         grading[name] = ColorGradeBand(
             hue=float(((data[offset] & 0x0F) << 8) + data[offset + 1]),
             chroma=signed_at(offset + 2),

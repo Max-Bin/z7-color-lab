@@ -14,7 +14,7 @@
     <button id="openMatch">Make a filter from pictures</button>
   </div>
   <div id="tiles" role="listbox" aria-label="Filter list" tabindex="0"><div id="room" role="presentation"></div></div>
-  <div class="foot"><span id="count"></span><select id="language" aria-label="Language"></select><label class="link">Import NP3<input id="import" type="file" accept=".np3,.NP3" multiple class="unseen"></label></div>
+  <div class="foot"><span id="count"></span><select id="language" aria-label="Language"></select><label class="link" title="NP3 filters, Lightroom presets (XMP, lrtemplate, DNG) or a backup (ZIP)">Import<input id="import" type="file" accept=".np3,.NP3,.xmp,.XMP,.lrtemplate,.dng,.DNG,.zip" multiple class="unseen"></label></div>
 </aside>
 
 <main>
@@ -55,7 +55,7 @@
   <div id="dial">
     <div id="current"><strong id="filterName"></strong><span id="filterFrom"></span></div>
     <div id="ruler"><input id="strength" type="range" min="0" max="100" value="100" aria-label="Filter strength"><div id="ticks" aria-hidden="true"></div></div>
-    <div id="readout"><output id="amount" for="strength">100</output><button id="star" class="quiet" aria-pressed="false" title="Add this filter to favorites (F)">Favorite</button><span id="working" role="status"></span></div>
+    <div id="readout"><output id="amount" for="strength">100</output><button id="star" class="quiet" aria-pressed="false" title="Add this filter to favorites (F)">Favorite</button><button id="more" class="quiet" aria-haspopup="menu" aria-expanded="false" popovertarget="actions" title="Rename, save or back up">More</button><span id="working" role="status"></span></div>
   </div>
 
   <div id="strip" aria-label="Photos"></div>
@@ -96,6 +96,31 @@
     <p id="matchError" role="alert"></p>
     <div class="buttons"><button type="button" id="closeMatch" class="quiet">Cancel</button><button class="go" id="makeFilter">Make filter</button></div>
   </form>
+</dialog>
+
+<div id="actions" popover role="menu">
+  <button role="menuitem" data-do="rename">Rename</button>
+  <button role="menuitem" data-do="np3">Save as NP3</button>
+  <button role="menuitem" data-do="xmp">Save as Lightroom preset</button>
+  <button role="menuitem" data-do="remove">Move to Trash</button>
+  <button role="menuitem" data-do="backup" class="apart">Back up my filters</button>
+</div>
+
+<dialog id="rename" aria-labelledby="renameTitle">
+  <form id="renameForm">
+    <h2 id="renameTitle">Rename filter</h2>
+    <input id="newName" type="text" maxlength="60" required spellcheck="false" autocomplete="off" aria-labelledby="renameTitle">
+    <p id="renameError" role="alert"></p>
+    <div class="buttons"><button type="button" id="closeRename" class="quiet">Cancel</button><button class="go">Rename</button></div>
+  </form>
+</dialog>
+
+<dialog id="presets" aria-labelledby="presetsTitle">
+  <h2 id="presetsTitle"></h2>
+  <progress id="presetsBar" max="1" value="0"></progress>
+  <p id="presetsNote" role="status"></p>
+  <ul id="presetsList"></ul>
+  <div class="buttons"><button id="stopPresets" class="quiet">Stop</button><button id="hidePresets">Continue in background</button><button id="showPresets" class="go">Show the filter</button></div>
 </dialog>
 
 <dialog id="queue">

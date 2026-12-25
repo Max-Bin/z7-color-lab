@@ -28,13 +28,17 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from PIL import Image
 
+from .acr import build_acr_xmp
 from .align import EDGE
 from .develop import develop
 from .export_queue import ExportOptions, ExportQueue, check_folder
 from .library import FilterLibrary
+from .lightroom import SUFFIXES as PRESETS
 from .looks import NEUTRAL, LookTables
 from .match_desk import MatchDesk
-from .nikon_engine import NikonEngine
+from .nikon_engine import NikonEngine, unique_path
+from .picture_control import parse_picture_control
+from .preset_desk import PresetDesk
 from .previews import BACKGROUND, INTERACTIVE, EngineSlots, PreviewCache
 
 SUPPORT = Path.home() / "Library" / "Application Support" / "Z7ColorLab"
@@ -48,7 +52,7 @@ SETTLED = 1.5  # seconds after a choice before the neighbouring photos are prepa
 PAUSE = 20  # seconds without a choice before the engine is used for improvements
 SOON, IDLE = 2, 9  # between interactive work and exports; after everything else
 UNTESTED = "5-"  # over a thousand generated filters, only measured when looked at
-MAX_BODY, MAX_PICTURE = 4 * 1024**2, 300 * 1024**2
+MAX_BODY, MAX_IMPORT, MAX_PICTURE = 4 * 1024**2, 100 * 1024**2, 300 * 1024**2
 MATCHING = 1  # after what is on screen, before thumbnails and exports
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg"}
 
@@ -100,6 +104,7 @@ class Studio:
         self.folder: Optional[Path] = None
         self.looks = LookTables(support / "looks", self.engine, slots, starter)
         self.desk = MatchDesk(self.library, lambda: list(self.photos.values()), lambda: sorted(SAMPLE.parent.glob("*.NEF")), self._match_render, self._match_neutral)
+        self.presets = PresetDesk(self.library)
         self.looks_ready: Optional[bool] = None  # None until tried; False if no photo suits the chart
         self._wake = threading.Condition()
         self._photo: Optional[Path] = None
@@ -211,6 +216,7 @@ class Studio:
             "favorites": self.settings.get("favorites", []),
             "export": self.settings.get("export", {}),
             "queue": self.queue.status(),
+            "converting": self.presets.status()["busy"],
             "languages": self.languages(),
             "example": self.example is not None,
         }
@@ -364,6 +370,50 @@ class Studio:
         self._remember(export={"folder": str(folder), "format": options.format, "quality": options.quality, "edge": options.edge})
         return self.queue.status()
 
+    def import_file(self, name: str, data: bytes) -> dict:
+        """An NP3 file, a ZIP file of them, or a Lightroom preset, which takes a moment to convert."""
+        kind = Path(name).suffix.lower()
+        if kind in PRESETS:
+            return {"presets": self.presets.add(name, data)}
+        before = {item.id for item in self.library.entries()}
+        if kind == ".zip":
+            found, favorites = self.library.restore(data)
+            here = {item.id for item in self.library.entries()}
+            kept = self.settings.get("favorites", [])
+            self._remember(favorites=list(dict.fromkeys([*kept, *(item for item in favorites if item in here)])))
+        else:
+            found = [self.library.add(name, data)]
+        return {"filters": [item.public() | {"known": item.id in before} for item in found], "favorites": self.settings.get("favorites", [])}
+
+    def rename(self, body: dict) -> dict:
+        old = str(body["filter"])
+        item = self.library.rename(old, str(body["name"]))
+        self._remember(favorites=[item.id if other == old else other for other in self.settings.get("favorites", [])])
+        return {"filter": item.public(), "favorites": self.settings["favorites"]}
+
+    def remove(self, body: dict) -> dict:
+        old = str(body["filter"])
+        self.library.remove(old)
+        self._remember(favorites=[other for other in self.settings.get("favorites", []) if other != old])
+        return {"favorites": self.settings["favorites"]}
+
+    def save(self, body: dict) -> dict:
+        """Write a filter as NP3 or Lightroom preset, or a backup of all the user's filters, into a folder."""
+        folder, kind = check_folder(Path(str(body.get("folder") or ""))), body["kind"]
+        folder.mkdir(parents=True, exist_ok=True)
+        if kind == "backup":
+            path = self.library.backup(folder, f"Z7 Color Lab {time.strftime('%Y-%m-%d')}.zip", self.settings.get("favorites", []))
+        elif kind in ("np3", "xmp"):
+            item = self.library.get(str(body["filter"]))
+            data = item.data if kind == "np3" else build_acr_xmp(parse_picture_control(item.data), item.name)
+            path = unique_path(folder / f"{item.name}.{'NP3' if kind == 'np3' else 'xmp'}")
+            with path.open("xb") as stream:
+                stream.write(data)
+        else:
+            raise ValueError("Unknown action")
+        self._remember(saved=str(folder))
+        return {"name": path.name, "folder": folder.name}
+
     def favorite(self, body: dict) -> dict:
         item = self.library.get(body["filter"]).id
         kept = [other for other in self.settings.get("favorites", []) if other != item]
@@ -378,7 +428,7 @@ class Studio:
         return self.queue.status()
 
     def pick(self, kind: str) -> dict:
-        folder = self.chooser(LANGUAGES[self.language()]["Choose a photo folder" if kind == "photos" else "Choose where to export"])
+        folder = self.chooser(LANGUAGES[self.language()][{"photos": "Choose a photo folder", "save": "Choose where to save"}.get(kind, "Choose where to export")])
         if folder is None:
             return {"cancelled": True}
         return self.open_folder(folder) if kind == "photos" else {"folder": str(check_folder(folder))}
@@ -524,6 +574,8 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 self._json(studio.state())
             elif route == "/api/queue":
                 self._json(studio.queue.status())
+            elif route == "/api/presets":
+                self._json(studio.presets.status())
             elif route == "/api/match":
                 self._json(studio.desk.status())
             elif route == f"/picture/{name}":
@@ -551,14 +603,12 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
 
         def _post(self) -> None:
             length = int(self.headers.get("Content-Length") or 0)
-            if length > (MAX_PICTURE if self.path == "/api/match/upload" else MAX_BODY):
+            if length > {"/api/match/upload": MAX_PICTURE, "/api/import": MAX_IMPORT}.get(self.path, MAX_BODY):
                 self.close_connection = True
                 raise ValueError("The file is too large")
             data = self.rfile.read(length)
             if self.path == "/api/import":
-                before = {item.id for item in studio.library.entries()}
-                item = studio.library.add(unquote(self.headers.get("X-File-Name", "")), data)
-                self._json(item.public() | {"known": item.id in before})
+                self._json(studio.import_file(unquote(self.headers.get("X-File-Name", "")), data))
                 return
             if self.path == "/api/match/upload":
                 self._json(studio.desk.add(unquote(self.headers.get("X-File-Name", "")), data))
@@ -572,6 +622,10 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 "/api/focus": lambda: studio.focus(body),
                 "/api/language": lambda: studio.choose_language(str(body["language"])),
                 "/api/favorite": lambda: studio.favorite(body),
+                "/api/rename": lambda: studio.rename(body),
+                "/api/remove": lambda: studio.remove(body),
+                "/api/save": lambda: studio.save(body),
+                "/api/presets/cancel": studio.presets.cancel,
                 "/api/export": lambda: studio.export(body),
                 "/api/queue": lambda: studio.control(body["action"]),
                 "/api/reveal": studio.reveal,
@@ -598,7 +652,7 @@ def _stop_when_closed(server: ThreadingHTTPServer, studio: Studio) -> None:
         time.sleep(15)
         status = studio.queue.status()
         exporting = status["counts"]["running"] or (status["counts"]["pending"] and not status["paused"])
-        if time.monotonic() - server.last_seen > 180 and not exporting:
+        if time.monotonic() - server.last_seen > 180 and not exporting and not studio.presets.status()["busy"]:
             server.shutdown()
             return
 

@@ -155,6 +155,20 @@ progress::-webkit-progress-value{background:var(--mark);border-radius:3px;transi
 progress::-moz-progress-bar{background:var(--mark)}
 #failures{max-height:160px;overflow:auto;padding:0;margin:0;list-style:none;font-size:13px}
 #failures li{padding:6px 0;border-top:1px solid var(--line)}
+#renameForm input{margin-top:14px}
+#renameError{color:#ffb9ab;margin:8px 0 0}
+#renameError:empty,#presetsList:empty{display:none}
+#presetsNote{margin:0}
+#presetsList{max-height:min(320px,45vh);overflow:auto;padding:0;margin:16px 0 0;list-style:none;font-size:13px;scrollbar-width:thin;scrollbar-color:#5a5a5a transparent}
+#presetsList li{padding:8px 0;border-top:1px solid var(--line)}
+#presetsList span{display:block;color:var(--soft)}
+#presetsList .bad span{color:#ffb9ab}
+#actions{position:fixed;inset:auto;margin:0;padding:5px;border:0;border-radius:9px;background:#2d2d2d;color:var(--ink);min-width:190px;box-shadow:0 0 0 1px #ffffff1a,0 14px 40px #0009}
+#actions:popover-open{display:grid}
+#actions button{height:32px;padding:0 11px;border-radius:5px;background:none;text-align:left}
+#actions button:hover,#actions button:focus-visible{background:var(--raised);outline:0}
+#actions .apart{margin-top:11px;position:relative}
+#actions .apart::before{content:"";position:absolute;inset:-6px 6px auto;height:1px;background:var(--line)}
 #toast{position:fixed;left:50%;bottom:140px;transform:translateX(-50%);background:#111;padding:11px 18px;border-radius:8px;max-width:min(560px,80vw);box-shadow:0 0 0 1px #ffffff1f,0 10px 30px #0008;animation:fade .2s;z-index:5}
 #toast:empty{display:none}
 

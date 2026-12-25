@@ -61,9 +61,10 @@ def _tone_curve_points(profile: FlexibleProfile) -> list[tuple[int, int]]:
         return [(0, 0), (255, 255)]
     if len(profile.curve) != 256:
         raise ValueError("云创自定义曲线不是 256 点，无法生成 ACR 预设")
+    # Camera Raw draws a smooth curve through its points, and its editor allows sixteen.
     return [
-        (index, max(0, min(255, int(round(value / 32767.0 * 255.0)))))
-        for index, value in enumerate(profile.curve)
+        (index, max(0, min(255, int(round(profile.curve[index] / 32767.0 * 255.0)))))
+        for index in range(0, 256, 17)
     ]
 
 
@@ -84,10 +85,10 @@ def acr_settings(profile: FlexibleProfile) -> dict[str, str]:
         "Shadows2012": str(_clamp_int(profile.shadows)),
         "Whites2012": str(_clamp_int(profile.white_level)),
         "Blacks2012": str(_clamp_int(profile.black_level)),
-        "Texture": str(_clamp_int(_manual_value(profile, "mid_range_sharpening") * 20.0)),
-        "Clarity2012": str(_clamp_int(_manual_value(profile, "clarity") * 20.0)),
+        "Texture": str(_clamp_int((_manual_value(profile, "mid_range_sharpening", 1.0) - 1.0) * 33.0)),
+        "Clarity2012": str(_clamp_int((_manual_value(profile, "clarity", 0.5) - 0.5) * 33.0)),
         "Sharpness": str(
-            _clamp_int(max(0.0, _manual_value(profile, "sharpening")) / 9.0 * 100.0, 0, 100)
+            _clamp_int(40.0 + (_manual_value(profile, "sharpening", 2.0) - 2.0) * 8.0, 0, 100)
         ),
         "Vibrance": "0",
         "Saturation": str(_clamp_int(profile.flexible_saturation)),
@@ -166,22 +167,22 @@ def _xml_text(value: object) -> str:
     return escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
-def build_acr_xmp(profile: FlexibleProfile) -> bytes:
+def build_acr_xmp(profile: FlexibleProfile, title: str = "") -> bytes:
     settings = acr_settings(profile)
     points = _tone_curve_points(profile)
     identity = [(0, 0), (255, 255)]
+    title = title or profile.name
     signature = json.dumps(
-        {"name": profile.name, "settings": settings, "curve": points},
+        {"name": title, "settings": settings, "curve": points},
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    preset_uuid = hashlib.sha256(b"Z5ColorLab-ACR-v1\0" + signature).hexdigest()[:32].upper()
-    display_name = f"{profile.name} - 云创近似"
-
+    preset_uuid = hashlib.sha256(b"Z7ColorLab-ACR-v1\0" + signature).hexdigest()[:32].upper()
+    
     attributes = {
         "PresetType": "Normal",
-        "Cluster": "Z5 Color Lab",
+        "Cluster": "Z7 Color Lab",
         "UUID": preset_uuid,
         "SupportsAmount": "True",
         "SupportsColor": "True",
@@ -190,7 +191,7 @@ def build_acr_xmp(profile: FlexibleProfile) -> bytes:
         "SupportsNormalDynamicRange": "True",
         "SupportsSceneReferred": "True",
         "SupportsOutputReferred": "True",
-        "CameraModelRestriction": "NIKON Z 5",
+        "CameraModelRestriction": "",
         "Copyright": "",
         "ContactInfo": "",
         **settings,
@@ -219,16 +220,16 @@ def build_acr_xmp(profile: FlexibleProfile) -> bytes:
         )
 
     document = (
-        f'<x:xmpmeta xmlns:x="{XMP_NS}" x:xmptk="Z5 Color Lab 0.5.0">\n'
+        f'<x:xmpmeta xmlns:x="{XMP_NS}" x:xmptk="Z7 Color Lab">\n'
         f' <rdf:RDF xmlns:rdf="{RDF_NS}">\n'
         '  <rdf:Description rdf:about=""\n'
         f'    xmlns:crs="{CRS_NS}"\n'
         f"{attr_text}>\n"
-        f"{alt_node('Name', display_name)}\n"
-        f"{alt_node('ShortName', profile.name)}\n"
-        f"{alt_node('SortName', display_name)}\n"
-        f"{alt_node('Group', 'Z5 Color Lab')}\n"
-        f"{alt_node('Description', '由 Z5 Color Lab 从 Nikon Flexible Color NP3 转换；为非官方近似效果。')}\n"
+        f"{alt_node('Name', title)}\n"
+        f"{alt_node('ShortName', '')}\n"
+        f"{alt_node('SortName', '')}\n"
+        f"{alt_node('Group', 'Z7 Color Lab')}\n"
+        f"{alt_node('Description', 'Converted from a Nikon Flexible Color recipe. The look is close, not identical.')}\n"
         f"{curve_node('ToneCurvePV2012', points)}\n"
         f"{curve_node('ToneCurvePV2012Red', identity)}\n"
         f"{curve_node('ToneCurvePV2012Green', identity)}\n"
