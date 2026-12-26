@@ -167,9 +167,29 @@ def _xml_text(value: object) -> str:
     return escape(str(value), {'"': "&quot;", "'": "&apos;"})
 
 
-def build_acr_xmp(profile: FlexibleProfile, title: str = "") -> bytes:
+def look(mono: bool = False) -> str:
+    """Lightroom's profile for new photos, spelled out: otherwise Camera Raw falls back to a plainer one."""
+    name = "Adobe Monochrome" if mono else "Adobe Color"
+    ids = ("0CFE8F8AB5F63B2A73CE0B0077D20817", "73ED6C18DDE909DD7EA2D771F5AC282D") if mono else ("B952C231111CD8E0ECCF14B86BAA7077", "E1095149FDB39D7A057BAB208837E2E1")
+    curve = "0, 0|64, 56|128, 128|192, 197|255, 255" if mono else "0, 0|22, 16|40, 35|127, 127|224, 230|240, 246|255, 255"
+    points = "".join(f"<rdf:li>{point}</rdf:li>" for point in curve.split("|"))
+    return (
+        f'<crs:Look><rdf:Description crs:Name="{name}" crs:Amount="1" crs:UUID="{ids[0]}" crs:SupportsAmount="false" crs:SupportsMonochrome="{str(mono).lower()}"'
+        f' crs:SupportsOutputReferred="false"><crs:Parameters><rdf:Description crs:Version="17.0" crs:ProcessVersion="15.4" crs:ConvertToGrayscale="{mono}"'
+        f' crs:CameraProfile="Adobe Standard" crs:LookTable="{ids[1]}"><crs:ToneCurvePV2012><rdf:Seq>{points}</rdf:Seq></crs:ToneCurvePV2012></rdf:Description>'
+        "</crs:Parameters></rdf:Description></crs:Look>"
+    )
+
+
+def build_acr_xmp(profile: FlexibleProfile, title: str = "", fitted: dict | None = None) -> bytes:
+    """``fitted`` holds slider values and a curve found for Lightroom; without it the recipe's own numbers are copied."""
     settings = acr_settings(profile)
     points = _tone_curve_points(profile)
+    if fitted:
+        points = [(int(x), int(y)) for x, y in fitted["ToneCurvePV2012"]]
+        settings |= {name: "0" for name in ("Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012", "SplitToningBalance")}
+        settings |= {name: str(_clamp_int(value, 0 if name.endswith("Hue") else -100, 360 if name.endswith("Hue") else 100)) for name, value in fitted.items() if name != "ToneCurvePV2012"}
+        settings |= {"CameraProfile": "Adobe Standard", "ColorGradeBlending": "50", "ToneCurveName2012": "Custom"}
     identity = [(0, 0), (255, 255)]
     title = title or profile.name
     signature = json.dumps(
@@ -234,6 +254,7 @@ def build_acr_xmp(profile: FlexibleProfile, title: str = "") -> bytes:
         f"{curve_node('ToneCurvePV2012Red', identity)}\n"
         f"{curve_node('ToneCurvePV2012Green', identity)}\n"
         f"{curve_node('ToneCurvePV2012Blue', identity)}\n"
+        f"{look() if fitted else ''}\n"
         "  </rdf:Description>\n"
         " </rdf:RDF>\n"
         "</x:xmpmeta>\n"

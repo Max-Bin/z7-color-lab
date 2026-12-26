@@ -65,15 +65,36 @@ function label(filter) {
 const ROW = 128;
 const columns = () => Math.max(2, Math.floor($('tiles').clientWidth / 140));
 function filterList() {
-  const wanted = $('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean), category = $('category').value;
-  S.shown = [null, ...S.filters.filter(f => (!category || (category === 'stars' ? S.stars.has(f.id) : f.category === category)) && wanted.every(w => `${f.name} ${f.group} ${f.category} ${folderName(f.category)}`.toLowerCase().includes(w)))];
+  S.alike = null;
+  const wanted = $('search').value.trim().toLowerCase().split(/\s+/).filter(Boolean), category = $('category').value, trait = $('trait').value;
+  S.shown = [null, ...S.filters.filter(f => (!trait || S.traits?.[f.id]?.includes(trait)) && (!category || (category === 'stars' ? S.stars.has(f.id) : f.category === category)) && wanted.every(w => `${f.name} ${f.group} ${f.category} ${folderName(f.category)}`.toLowerCase().includes(w)))];
   filterCount();
   $('tiles').scrollTop = 0;
   drawTiles();
 }
+/* What the filters look like is measured by the program; new filters are included as soon as that is done. */
+const LOOKS = {mono: 'Black and white', warm: 'Warm', cool: 'Cool', vivid: 'Vivid', muted: 'Muted', strong: 'High contrast', soft: 'Low contrast', faded: 'Faded blacks'};
+function looks() {
+  const chosen = $('trait').value;
+  $('trait').replaceChildren(new Option(t('Any look'), ''), ...Object.entries(LOOKS).map(([value, name]) => new Option(t(name), value)));
+  $('trait').value = chosen;
+}
+$('trait').onchange = () => attempt(async () => {
+  filterList();
+  if ($('trait').value) { S.traits = (await api('/api/traits')).traits; filterList(); }
+});
+const findSimilar = filter => attempt(async () => {
+  const {filters} = await api('/api/similar', {filter: filter.id});
+  $('search').value = ''; $('trait').value = ''; filterList();
+  S.alike = filter; S.shown = [null, ...filters.map(id => S.filters.find(f => f.id === id)).filter(Boolean)];
+  filterCount(); drawTiles();
+});
+$('closeAlike').onclick = () => { filterList(); $('tiles').focus(); };
 function filterCount() {
+  $('alike').hidden = !S.alike;
+  if (S.alike) $('alikeName').textContent = t('Similar to “{name}”', {name: label(S.alike).name});
   const n = S.shown.length - 1;
-  $('count').textContent = n ? count(n, '1 filter', '{n} filters') : $('category').value === 'stars' && !$('search').value.trim() ? t('No favorites yet. Click the star on a thumbnail') : t('Nothing found. Try another word');
+  $('count').textContent = n ? count(n, '1 filter', '{n} filters') : $('category').value === 'stars' && !$('search').value.trim() && !$('trait').value ? t('No favorites yet. Click the star on a thumbnail') : t('Nothing found. Try another word');
 }
 /* Until a folder is open, an example photo shows what the filters do. */
 const shown = () => S.photo ?? (S.example ? 'example' : null);
@@ -354,7 +375,7 @@ const addFilters = files => attempt(async () => {
   else if (bad.length) toast(bad.length === 1 ? bad[0].name + t(': ') + told(bad[0].error) : count(bad.length, '1 file could not be imported', '{n} files could not be imported'));
 });
 function reveal(filter) {
-  $('category').value = filter.category; $('search').value = ''; filterList(); chooseFilter(filter.id);
+  $('category').value = filter.category; $('trait').value = ''; $('search').value = ''; filterList(); chooseFilter(filter.id);
 }
 /* Lightroom presets are converted one after another; every result says what a filter cannot carry over. */
 const P = {bad: [], shown: 0, watching: false};
@@ -416,7 +437,8 @@ $('actions').onclick = event => {
   const action = event.target.dataset.do, filter = S.filters.find(f => f.id === S.filter);
   if (!action) return;
   $('actions').hidePopover();
-  if (action === 'rename') { $('newName').value = filter.name; $('renameError').textContent = ''; $('rename').showModal(); $('newName').select(); }
+  if (action === 'similar') findSimilar(filter);
+  else if (action === 'rename') { $('newName').value = filter.name; $('renameError').textContent = ''; $('rename').showModal(); $('newName').select(); }
   else if (action === 'remove') attempt(async () => {
     const at = S.shown.findIndex(f => f?.id === filter.id);
     S.stars = new Set((await api('/api/remove', {filter: filter.id})).favorites);
@@ -427,6 +449,7 @@ $('actions').onclick = event => {
   else attempt(async () => {
     const folder = native ? await native.postMessage({pick: 'save'}) : (await api('/api/pick', {kind: 'save'})).folder;
     if (!folder) return;
+    if (action === 'xmp') toast(t('Finding the sliders that come closest…'));
     const saved = await api('/api/save', {kind: action, folder, filter: filter?.id});
     toast(t('Saved “{name}” in {folder}', saved));
   });
@@ -524,7 +547,7 @@ $('matchForm').onchange = event => { if (event.target.name === 'kind') { M.state
 $('matchForm').onsubmit = async event => {
   event.preventDefault(); $('matchError').textContent = '';
   if (M.state === 'done') {
-    $('match').close(); $('category').value = M.filter.category; $('search').value = ''; filterList(); chooseFilter(M.filter.id); $('matchName').value = ''; M.state = 'idle';
+    $('match').close(); $('category').value = M.filter.category; $('trait').value = ''; $('search').value = ''; filterList(); chooseFilter(M.filter.id); $('matchName').value = ''; M.state = 'idle';
     return;
   }
   try {
@@ -558,7 +581,7 @@ function languages({chosen, all}) {
 }
 $('language').onchange = () => attempt(async () => {
   const now = await api('/api/language', {language: $('language').value}), chosen = $('category').value;
-  await speak(now.current);
+  await speak(now.current); looks();
   languages(now); categories(); $('category').value = chosen; filterCount(); nameFilter(); nameFolder(); nameLighting(); exportLabel(); drawTiles(); queue(S.queue); $('matchName').value = '';
   S.shots.forEach(shot => shot.lastChild.ariaLabel = t('Select {name}', {name: shot.title}));
 });
@@ -595,7 +618,7 @@ for (let i = 0; i <= 40; i++) $('ticks').append(Object.assign(document.createEle
 attempt(async () => {
   await speak(document.documentElement.lang).finally(() => document.documentElement.classList.remove('loading'));
   const state = await api('/api/state');
-  languages(state.languages);
+  languages(state.languages); looks();
   S.filters = state.filters; S.stars = new Set(state.favorites.filter(id => state.filters.some(f => f.id === id))); categories();
   $('category').value = [...$('category').options].map(o => o.value).find(v => v.startsWith('1-')) || '';
   if (state.export.folder) { $('target').value = state.export.folder; $('exportForm').format.value = state.export.format; $('quality').value = state.export.quality; $('edge').value = state.export.edge || ''; }

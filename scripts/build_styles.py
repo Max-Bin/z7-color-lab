@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from z7colorlab.library import FilterLibrary
-from z7colorlab.looks import SIZE, _table_name
+from z7colorlab.looks import SIZE, table_name
 
 ROOT = Path(__file__).resolve().parents[1]
 COUNT = 20
@@ -33,7 +33,7 @@ def styles(tables: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def main() -> None:
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "looks"
-    names = sorted({_table_name(item.data) for item in FilterLibrary(ROOT / "filters").entries()})
+    names = sorted({table_name(item.data) for item in FilterLibrary(ROOT / "filters").entries()})
     tables = np.stack([np.load(folder / name).astype(np.float32) for name in names])
     mean, parts = styles(tables)
     output = ROOT / "src" / "z7colorlab" / "styles.npz"

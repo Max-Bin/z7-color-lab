@@ -15,7 +15,7 @@ mkdir -p "$work/data/looks" "$work/art/Icon.iconset" dist
 [ -d "$work/venv" ] || uv venv -q --managed-python --python "cpython-3.13-macos-$python" "$work/venv"
 uv pip install -q --reinstall-package z7-color-lab --python "$work/venv/bin/python" --python-platform "$python-apple-darwin" --only-binary rawpy --only-binary numpy --only-binary pillow . pyinstaller dmgbuild
 
-find build/looks \( -name '*.npy' -o -name 'example*.jpg' \) -exec cp {} "$work/data/looks/" \;
+find build/looks \( -name '*.npy' -o -name 'example*.jpg' -o -name signatures.npz \) -exec cp {} "$work/data/looks/" \;
 root=$PWD
 "$work/venv/bin/pyinstaller" --log-level ERROR --noconfirm --onedir --console --name z7colorlab \
   --distpath "$work" --workpath "$work/pyinstaller" --specpath "$work" --target-arch "$arch" \

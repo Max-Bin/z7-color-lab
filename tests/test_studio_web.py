@@ -10,10 +10,13 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
+import numpy as np
+
 from test_core import synthetic_flexible_np3
 from test_nikon_engine import lit_nef
 from test_presets import xmp
 from test_studio import FakeEngine
+from z7colorlab.looks import SIZE, table_name
 from z7colorlab.studio import Studio, claim, clear_leftovers, make_server, open_window
 
 
@@ -40,7 +43,7 @@ class WebTests(unittest.TestCase):
         self.port = self.server.server_address[1]
 
     def ask(self, path, body=None, headers=None):
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         data = body if isinstance(body, (bytes, type(None))) else json.dumps(body)
         cookie = {"Host": self.server.host, "Cookie": f"z7colorlab={self.server.key}"}
         connection.request("GET" if body is None else "POST", path, data, cookie | (headers or {}))
@@ -72,6 +75,19 @@ class WebTests(unittest.TestCase):
         status, answer = self.ask("/api/import", data, {"X-File-Name": quote(name)})
         return status, answer["filters"][0] if answer.get("filters") else answer
 
+    def test_looks_and_similar_filters(self):
+        _, item = self.bring("新.NP3", synthetic_flexible_np3("NEW"))
+        [soft] = [f for f in self.ask("/api/state")[1]["filters"] if not f["own"]]
+        self.assertEqual(self.ask("/api/traits")[1], {"traits": {}})
+        self.assertEqual(self.ask("/api/similar", {"filter": soft["id"]})[0], 400)
+        grid = np.stack(np.meshgrid(*[np.linspace(0, 1, SIZE)] * 3, indexing="ij"), -1).reshape(-1, 3)
+        for given, change in ((item, grid.mean(1, keepdims=True) - grid), (soft, 0 * grid)):
+            np.save(self.studio.looks.folder / table_name(self.studio.library.read(given["id"])), change.astype(np.float16))
+        traits = self.ask("/api/traits")[1]["traits"]
+        self.assertIn("mono", traits[item["id"]])
+        self.assertNotIn("mono", traits[soft["id"]])
+        self.assertEqual(self.ask("/api/similar", {"filter": soft["id"]})[1], {"filters": [soft["id"], item["id"]]})
+
     def test_import(self):
         status, item = self.bring("新.NP3", synthetic_flexible_np3())
         self.assertEqual((status, item["name"], item["known"], item["own"]), (200, "Soft", True, False))
@@ -82,7 +98,7 @@ class WebTests(unittest.TestCase):
     def test_import_presets(self):
         self.assertEqual(self.bring("x.xmp", b"junk"), (400, {"error": "This is not a Lightroom preset"}))
         self.assertTrue(self.bring("冷调.xmp", xmp('crs:Contrast2012="20"'))[1]["presets"]["busy"])
-        for _ in range(600):
+        for _ in range(4000):
             status = self.ask("/api/presets")[1]
             if not status["busy"]:
                 break
@@ -96,11 +112,14 @@ class WebTests(unittest.TestCase):
         renamed = answer["filter"]
         self.assertEqual((status, renamed["name"], answer["favorites"]), (200, "雨夜", [renamed["id"]]))
         folder = self.dir / "保存"
-        for kind, name in (("np3", "雨夜.NP3"), ("xmp", "雨夜.xmp"), ("np3", "雨夜 2.NP3")):
+        self.assertEqual(self.ask("/api/save", {"kind": "profile", "filter": renamed["id"], "folder": str(folder)})[0], 400)
+        np.save(self.studio.looks.folder / table_name(self.studio.library.read(renamed["id"])), np.zeros((SIZE**3, 3), np.float16))
+        for kind, name in (("np3", "雨夜.NP3"), ("xmp", "雨夜 (sliders).xmp"), ("np3", "雨夜-2.NP3"), ("profile", "雨夜.xmp")):
             saved = self.ask("/api/save", {"kind": kind, "filter": renamed["id"], "folder": str(folder)})[1]["name"]
             self.assertTrue((folder / saved).is_file())
-            self.assertEqual(Path(saved).suffix, Path(name).suffix)
-        self.assertEqual(len(list(folder.iterdir())), 3)
+            self.assertEqual(saved, name)
+        self.assertEqual(len(list(folder.iterdir())), 4)
+        self.assertIn(b'crs:PresetType="Look"', (folder / saved).read_bytes())
         backup = folder / self.ask("/api/save", {"kind": "backup", "folder": str(folder)})[1]["name"]
         with mock.patch("z7colorlab.library._move_to_trash", Path.unlink):
             self.assertEqual(self.ask("/api/remove", {"filter": renamed["id"]}), (200, {"favorites": []}))

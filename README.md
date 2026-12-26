@@ -16,7 +16,10 @@ This app uses only NX Studio's rendering engine and brings its own interface and
 - **See a filter the moment you click it.** Each filter is measured once on a synthetic color chart and turned into a color table, which then gives instant previews on any photo. When you pause, the preview is replaced by an exact render from Nikon's engine.
 - **Colors you can trust.** The average difference from a manual NX Studio export is ΔE2000 0.04. Exports always use Nikon's engine.
 - **Make a filter from pictures.** Add 1 to 10 pictures whose look you like, in any common format (JPEG, PNG, HEIC, WebP, AVIF, TIFF, RAW), and get an NP3 file with a similar style. Or add photos you have edited in Lightroom: each is compared with its NEF, even if it was cropped or straightened, and the filter comes very close.
-- **Lightroom presets, both ways.** Import `.xmp`, `.lrtemplate` and `.dng` presets and get NP3 filters, or save any Flexible Color filter as a Lightroom / Camera Raw preset. The result is close, not identical: Lightroom's sliders were imitated from measurements, best for exposure, contrast, highlights, shadows, whites, blacks, clarity, dehaze, vibrance and saturation, while curves, color mixer, color grading and black and white are approximations that have not been measured. White balance, camera profiles, masks, grain and vignettes are not carried over; the app lists what was left out of each preset.
+- **Take filters to Lightroom.** Save any Flexible Color filter as a Lightroom / Camera Raw profile. It holds a color table, so the colors stay very close to Nikon's own (ΔE2000 0.2 to 0.8 for five filters on a real Z7 photo). It can also be saved as an ordinary preset with sliders you can go on adjusting, which is less exact.
+- **Bring Lightroom presets here.** Import `.xmp`, `.lrtemplate` and `.dng` presets and get NP3 filters. The effect of every slider, curve, color mixer band and color grading wheel was measured with Adobe Camera Raw; on 30 of Adobe's own presets, none of them used for the measurement, the predicted colors differ by ΔE2000 1.0 on average. An NP3 cannot do everything a preset can, so the finished filter is further away: 2.6 on average for nine of those presets on a real photo, where the unfiltered photo is 6.2 away. Black and white presets with strong toning lose part of it (7.7 for the one tested). White balance, camera profiles, masks, grain and vignettes are not carried over; the app lists what was left out of each preset.
+- **Find a filter by its look.** Show only black and white, warm, cool, vivid, muted, high or low contrast or faded filters, or list the ones most similar to a filter you like. This goes by the measured colors, not by names.
+- **The brightness you know from Lightroom.** With Active D-Lighting on, Nikon's engine brightens photos noticeably, while Lightroom ignores the setting. Switch D-Lighting off to develop photos without it.
 - **Your own filters, in order.** Rename them, move them to the Trash, save them as files, and back all of them up with your favorites into one ZIP that can be imported again.
 - **Adjustable strength**, updated live as you drag.
 - **Batch export** to JPEG or 16-bit TIFF with an sRGB profile and the shooting data. You can pause and retry, and an export interrupted by a crash continues without missing or repeating photos. The Mac stays awake until the export is done.
@@ -70,6 +73,8 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 - Instant previews are approximate: about ΔE2000 0.6 to 1.6 on average on four photos that were not used to build the tables, and around 3 for photos with very different in-camera settings. Exact previews and exports are not affected.
 - A filter made from liked pictures is similar in style, not identical, because the originals are unknown. In 40 blind tests with hidden filters the average difference on other photos fell from ΔE2000 9.3 to 5.4 with four pictures and to 4.7 with ten; one picture is only a rough hint.
 - A filter made from your edited photos cannot repeat masks, retouching or anything else that a Picture Control lacks. Measured on real Lightroom pictures that were not used for the match: Lightroom's default Adobe Color fell from ΔE2000 8–10 to about 1.3 (3.7 on a night shot), and a heavy edit with Dehaze and Clarity from about 19 to 3–4, with two of five photos near 9, because those two tools change with the content of each photo.
+- Exported Lightroom profiles were made with a chart for the Z7 and checked with Z7 photos. Other cameras may differ a little more.
+- The sliders of an exported Lightroom preset are calculated from the measurements: ΔE2000 0.4 to 2.0 for the same five filters. This has not been confirmed with renders from Lightroom itself.
 - A full-size export takes about 3 to 6 seconds per photo, depending on how busy the computer is.
 
 ## Code
@@ -81,6 +86,8 @@ To build the app and disk image, run `scripts/build_looks.py` once and then `scr
 | `matching.py`, `match_desk.py` | Make a filter from pictures |
 | `align.py` | Finds where a cropped or turned picture lies in its photo |
 | `recipe.py`, `response.py`, `solve.py` | Write NP3 files, predict what each setting does, search for settings |
+| `camera_raw.py`, `profile.py` | What Lightroom's sliders do, from measurements; write a filter as a Lightroom profile |
+| `traits.py` | Describes how a filter looks and finds similar ones |
 | `style.py` | Estimates the look of pictures without originals |
 | `previews.py` | Engine queue and preview cache |
 | `develop.py`, `export_queue.py` | Final images and batch export |

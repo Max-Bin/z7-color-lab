@@ -34,12 +34,15 @@ from .develop import develop
 from .export_queue import ExportOptions, ExportQueue, check_folder
 from .library import FilterLibrary
 from .lightroom import SUFFIXES as PRESETS
+from .lightroom import as_preset
 from .looks import NEUTRAL, LookTables
 from .match_desk import MatchDesk
 from .nikon_engine import NikonEngine, lighting_mark, unique_path
 from .picture_control import parse_picture_control
 from .preset_desk import PresetDesk
 from .previews import BACKGROUND, INTERACTIVE, EngineSlots, PreviewCache
+from .profile import build_profile
+from .traits import Traits
 
 SUPPORT = Path.home() / "Library" / "Application Support" / "Z7ColorLab"
 CACHE = Path.home() / "Library" / "Caches" / "Z7ColorLab"
@@ -103,6 +106,7 @@ class Studio:
         self.photos: dict[str, Path] = {}
         self.folder: Optional[Path] = None
         self.looks = LookTables(support / "looks", self.engine, slots, starter)
+        self.traits = Traits(self.looks, starter / "signatures.npz" if starter else None)
         self.desk = MatchDesk(self.library, lambda: list(self.photos.values()), lambda: sorted(SAMPLE.parent.glob("*.NEF")), self._match_render, self._match_neutral)
         self.presets = PresetDesk(self.library)
         self.looks_ready: Optional[bool] = None  # None until tried; False if no photo suits the chart
@@ -223,6 +227,9 @@ class Studio:
             "lighting": self.previews.lighting,
             "example": self.example is not None,
         }
+
+    def similar(self, body: dict) -> dict:
+        return {"filters": self.traits.similar(self.library.entries(), str(body["filter"]))}
 
     def preview(self, body: dict) -> dict:
         self._active = time.monotonic()
@@ -416,15 +423,23 @@ class Studio:
         return {"favorites": self.settings["favorites"]}
 
     def save(self, body: dict) -> dict:
-        """Write a filter as NP3 or Lightroom preset, or a backup of all the user's filters, into a folder."""
+        """Write a filter as NP3, Lightroom profile or Lightroom preset, or a backup of all the user's filters, into a folder."""
         folder, kind = check_folder(Path(str(body.get("folder") or ""))), body["kind"]
         folder.mkdir(parents=True, exist_ok=True)
         if kind == "backup":
             path = self.library.backup(folder, f"Z7 Color Lab {time.strftime('%Y-%m-%d')}.zip", self.settings.get("favorites", []))
-        elif kind in ("np3", "xmp"):
+        elif kind in ("np3", "profile", "xmp"):
             item = self.library.get(str(body["filter"]))
-            data = item.data if kind == "np3" else build_acr_xmp(parse_picture_control(item.data), item.name)
-            path = unique_path(folder / f"{item.name}.{'NP3' if kind == 'np3' else 'xmp'}")
+            name, data = f"{item.name}.NP3", item.data
+            if kind != "np3":
+                table = self.looks.table(item.data)
+                if table is None:
+                    raise ValueError("This filter has not been measured yet. Try again in a moment")
+                if kind == "profile":
+                    name, data = f"{item.name}.xmp", build_profile(table, item.name)
+                else:
+                    name, data = f"{item.name} (sliders).xmp", build_acr_xmp(parse_picture_control(item.data), item.name, as_preset(table))
+            path = unique_path(folder / name)
             with path.open("xb") as stream:
                 stream.write(data)
         else:
@@ -592,6 +607,8 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 self._json(studio.state())
             elif route == "/api/queue":
                 self._json(studio.queue.status())
+            elif route == "/api/traits":
+                self._json({"traits": studio.traits.describe(studio.library.entries())})
             elif route == "/api/presets":
                 self._json(studio.presets.status())
             elif route == "/api/match":
@@ -640,6 +657,7 @@ def make_server(studio: Studio, port: int = 0, embedded: bool = False) -> Thread
                 "/api/focus": lambda: studio.focus(body),
                 "/api/language": lambda: studio.choose_language(str(body["language"])),
                 "/api/lighting": lambda: studio.use_lighting(bool(body["on"])),
+                "/api/similar": lambda: studio.similar(body),
                 "/api/favorite": lambda: studio.favorite(body),
                 "/api/rename": lambda: studio.rename(body),
                 "/api/remove": lambda: studio.remove(body),

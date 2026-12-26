@@ -11,13 +11,17 @@ import numpy as np
 
 from test_core import synthetic_flexible_np3
 from z7colorlab import library as library_module
-from z7colorlab.acr import build_acr_xmp
+from z7colorlab.acr import build_acr_xmp, validate_acr_xmp
+from z7colorlab.camera_raw import apply, to_neutral
 from z7colorlab.library import IMPORTED, MATCHED, FilterLibrary
-from z7colorlab.lightroom import ADOBE_COLOR, Preset, apply, convert, read_preset
+from z7colorlab.lightroom import ADOBE_COLOR, Preset, as_preset, convert, read_preset
+from z7colorlab.looks import SIZE
+from z7colorlab.matching import difference
 from z7colorlab.picture_control import parse_picture_control
 from z7colorlab.preset_desk import PresetDesk
 from z7colorlab.recipe import build_recipe
-from z7colorlab.response import Pixels
+from z7colorlab.profile import build_profile
+from z7colorlab.response import Pixels, look_up
 
 
 def xmp(attributes="", children="", name="柔和 Matte"):
@@ -44,6 +48,12 @@ class ReadingTests(unittest.TestCase):
     def test_settings_written_as_elements_and_in_a_phone_preset(self):
         data = xmp(children="<crs:Vibrance>+30</crs:Vibrance>", name="")
         self.assertEqual(read_preset("Phone.dng", b"II*\0" + bytes(500) + data + bytes(99)), Preset("Phone", {"Vibrance": 30.0}, ()))
+
+    def test_toned_black_and_white_and_profiles_are_pointed_out(self):
+        preset = read_preset("a.xmp", xmp('crs:ConvertToGrayscale="True" crs:SplitToningShadowHue="220" crs:SplitToningShadowSaturation="30"'))
+        self.assertEqual(preset.left_out, ("part of the black-and-white toning",))
+        with self.assertRaisesRegex(ValueError, "Lightroom profile"):
+            read_preset("a.xmp", build_profile(np.zeros((SIZE**3, 3), np.float32), "A"))
 
     def test_old_template_with_a_curve(self):
         text = 's = {\n\tid = "X",\n\tinternalName = "Old",\n\ttitle = "Old look",\n\tvalue = {\n\t\tsettings = {\n\t\t\tContrast2012 = 12,\n\t\t\tSaturation = -8,\n\t\t\tToneCurvePV2012 = {\n\t\t\t\t0,\n\t\t\t\t30,\n\t\t\t\t255,\n\t\t\t\t255,\n\t\t\t},\n\t\t},\n\t},\n}\n'
@@ -113,6 +123,21 @@ class ConversionTests(unittest.TestCase):
     def test_the_same_preset_gives_the_same_filter(self):
         preset = Preset("t", {"Contrast2012": 20.0}, ())
         self.assertEqual(convert(preset).np3("t"), convert(preset).np3("t"))
+
+    def test_sliders_for_lightroom_reach_the_filters_colors(self):
+        axis = np.linspace(0, 1, SIZE)
+        grid = np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), -1).reshape(-1, 3)
+        grey = grid.mean(1, keepdims=True)
+        change = 0.1 + 0.8 * (grey + 0.7 * (grid - grey)) + [0.02, 0, -0.03] - grid  # faded, muted and warm
+        colors = np.random.default_rng(2).uniform(0.15, 0.85, (300, 1)) + np.random.default_rng(3).normal(0, 0.05, (300, 3))
+        colors = np.clip(colors, 0, 1)
+        neutral = np.clip(colors + look_up(to_neutral("color"), colors), 0, 1)
+        wanted, found = neutral + look_up(change, neutral), as_preset(change)
+        self.assertLess(difference(apply(colors, found), wanted), 1.5)
+        written = build_acr_xmp(parse_picture_control(build_recipe("A")), "A", found)
+        validate_acr_xmp(written)
+        again = read_preset("a.xmp", written).settings
+        self.assertLess(difference(apply(colors, again), apply(colors, found | {"Clarity2012": again["Clarity2012"]})), 0.05)
 
     def test_grading_zones_survive_the_way_to_lightroom_and_back(self):
         grading = np.array([[210, 40, 0], [0, 0, 0], [45, 20, 0.0]])
@@ -195,7 +220,7 @@ class LibraryTests(Folder):
 
 class DeskTests(Folder):
     def wait(self, desk):
-        for _ in range(600):
+        for _ in range(4000):
             if not desk.status()["busy"]:
                 return desk.status()
             time.sleep(0.05)

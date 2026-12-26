@@ -24,7 +24,11 @@ button:disabled{opacity:.45;cursor:default;transform:none}
 
 #library{background:var(--panel);display:flex;flex-direction:column;min-height:0;box-shadow:1px 0 0 #0004}
 .find{padding:12px 12px 10px;display:grid;gap:8px}
-.find select{width:100%}
+.find select{width:100%;padding:0 26px 0 11px;background-position:right 10px center}
+.narrow{display:grid;grid-template-columns:3fr 2fr;gap:8px}
+#alike{display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;min-height:36px;font-size:13px;box-shadow:inset 0 -1px 0 var(--line)}
+#alikeName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#alike button{height:28px;padding:0 8px}
 #tiles{flex:1;overflow-y:auto;position:relative;scrollbar-width:thin;scrollbar-color:#5a5a5a transparent}
 #tiles:focus-visible{outline-offset:-2px}
 #room{position:relative}
@@ -182,11 +186,12 @@ progress::-moz-progress-bar{background:var(--mark)}
 @keyframes fade{from{opacity:0}}
 @keyframes arrive{from{opacity:0;transform:translateY(8px) scale(.98)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after,::backdrop{animation-duration:.01s!important;transition:none!important}.tile .wait{animation:none}}
+@media (max-width:1420px){#working{flex:none;width:16px;gap:20px;overflow:hidden}}
 @media (max-width:1240px){
   body{grid-template-columns:272px minmax(0,1fr)}
   header{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
   header .choice button{padding:0 12px}
-  #dial{grid-template-columns:minmax(120px,1fr) minmax(220px,340px) auto}#working{width:16px;gap:20px;overflow:hidden}
+  #dial{grid-template-columns:minmax(120px,1fr) minmax(220px,340px) auto}
   .end{gap:0}.end .quiet{padding:0 10px}.end .go{margin-left:6px;padding:0 14px}
 }
 @media(max-width:1000px){

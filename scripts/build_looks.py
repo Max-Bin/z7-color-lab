@@ -13,9 +13,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from z7colorlab.develop import develop, save_jpeg
 from z7colorlab.library import FilterLibrary
-from z7colorlab.looks import NEUTRAL, LookTables
+from z7colorlab.looks import NEUTRAL, LookTables, table_name
 from z7colorlab.nikon_engine import NikonEngine
 from z7colorlab.previews import EngineSlots
+from z7colorlab.traits import save_signatures
 
 
 EXAMPLE = ROOT / "samples" / "Z7II-landscape.NEF"
@@ -44,6 +45,7 @@ def main() -> int:
             failed += not worked
             if number % 50 == 0 or number == len(waiting):
                 print(f"{number}/{len(waiting)} {time.time() - started:.0f} s", flush=True)
+    save_signatures(tables.folder / "signatures.npz", {table_name(recipe): tables.table(recipe) for recipe in dict.fromkeys(recipes) if tables.has(recipe)})
     return 1 if failed else 0
 
 

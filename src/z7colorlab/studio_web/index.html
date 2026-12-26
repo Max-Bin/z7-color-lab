@@ -10,9 +10,10 @@
 <aside id="library" aria-label="Filters">
   <div class="find">
     <input id="search" type="search" placeholder="Search filters" aria-label="Search filters">
-    <select id="category" aria-label="Filter folder"></select>
+    <div class="narrow"><select id="category" aria-label="Filter folder"></select><select id="trait" aria-label="Look"></select></div>
     <button id="openMatch">Make a filter from pictures</button>
   </div>
+  <div id="alike" hidden><span id="alikeName"></span><button id="closeAlike" class="quiet">Show all</button></div>
   <div id="tiles" role="listbox" aria-label="Filter list" tabindex="0"><div id="room" role="presentation"></div></div>
   <div class="foot"><span id="count"></span><select id="language" aria-label="Language"></select><label class="link" title="NP3 filters, Lightroom presets (XMP, lrtemplate, DNG) or a backup (ZIP)">Import<input id="import" type="file" accept=".np3,.NP3,.xmp,.XMP,.lrtemplate,.dng,.DNG,.zip" multiple class="unseen"></label></div>
 </aside>
@@ -100,9 +101,11 @@
 </dialog>
 
 <div id="actions" popover role="menu">
+  <button role="menuitem" data-do="similar">Find similar filters</button>
   <button role="menuitem" data-do="rename">Rename</button>
   <button role="menuitem" data-do="np3">Save as NP3</button>
-  <button role="menuitem" data-do="xmp">Save as Lightroom preset</button>
+  <button role="menuitem" data-do="profile" title="Closest to Nikon's colors, with one strength slider">Save as Lightroom profile</button>
+  <button role="menuitem" data-do="xmp" title="Ordinary sliders that you can adjust, less exact">Save as Lightroom preset</button>
   <button role="menuitem" data-do="remove">Move to Trash</button>
   <button role="menuitem" data-do="backup" class="apart">Back up my filters</button>
 </div>

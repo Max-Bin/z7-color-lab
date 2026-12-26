@@ -102,7 +102,7 @@ def _flat_spots(image: np.ndarray) -> np.ndarray:
 
 
 @lru_cache(4096)
-def _table_name(np3: bytes) -> str:
+def table_name(np3: bytes) -> str:
     return hashlib.sha256(np3).hexdigest()[:32] + ".npy"
 
 
@@ -152,7 +152,7 @@ class LookTables:
             self._fit = (spots, colors, *_corners(colors), solver)
 
     def _path(self, np3: bytes) -> Path:
-        return self.folder / _table_name(np3)
+        return self.folder / table_name(np3)
 
     def has(self, np3: bytes) -> bool:
         return self._path(np3).is_file()
@@ -183,11 +183,16 @@ class LookTables:
             np.save(stream, table.astype(np.float16))
         temporary.replace(path)
 
+    def table(self, np3: bytes) -> Optional[np.ndarray]:
+        """The change per colour of the neutral rendering, or None if it is not measured yet."""
+        path = self._best(np3)
+        return np.load(path).astype(np.float32) if path else None
+
     def apply(self, neutral: Image.Image, np3: bytes) -> Image.Image:
         key = self._best(np3)
         lut = self._memory.get(key)
         if lut is None:
-            change = np.load(key).astype(np.float32).reshape(SIZE, SIZE, SIZE, 3)
+            change = self.table(np3).reshape(SIZE, SIZE, SIZE, 3)
             axis = np.linspace(0, 1, SIZE, dtype=np.float32)
             total = change + np.stack(np.meshgrid(axis, axis, axis, indexing="ij"), -1)
             # Pillow wants red to change fastest.

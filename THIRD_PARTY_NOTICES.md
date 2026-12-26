@@ -11,6 +11,10 @@ Nikon, Nikon Z5, Nikon Z7, Nikon Imaging Cloud, Picture Control, NX Studio and N
 trademarks or product names of Nikon Corporation. This project is independent,
 unofficial software and is not endorsed by Nikon.
 
+Adobe, Lightroom, Photoshop and Camera Raw are trademarks of Adobe Inc. The file
+`src/z7colorlab/camera_raw.npz` holds this project's own measurements of what their settings do to a
+synthetic chart. No Adobe software, profile or preset is included.
+
 Filters in `filters/` belong to Nikon and their authors, not to this project:
 see `filters/LICENSES.md`. Photos in `samples/` are CC0: see `samples/README.md`.
 

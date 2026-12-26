@@ -51,11 +51,12 @@ def look_up(table: np.ndarray, colors: np.ndarray) -> np.ndarray:
     size = round(len(table) ** (1 / 3))
     scaled = np.clip(colors, 0, 1) * (size - 1)
     cell = np.minimum(scaled.astype(np.int64), size - 2)
-    part = scaled - cell
+    part = (scaled - cell).T
+    sides, first = (1 - part, part), cell[:, 0] * size * size + cell[:, 1] * size + cell[:, 2]
     result = 0
-    for corner in np.ndindex(2, 2, 2):
-        weight = np.prod(np.where(corner, part, 1 - part), 1)
-        result = result + table[(cell + corner) @ (size * size, size, 1)] * weight.reshape(-1, *[1] * (table.ndim - 1))
+    for x, y, z in np.ndindex(2, 2, 2):
+        weight = sides[x][0] * sides[y][1] * sides[z][2]
+        result = result + table[first + x * size * size + y * size + z] * weight.reshape(-1, *[1] * (table.ndim - 1))
     return result
 
 
